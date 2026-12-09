@@ -287,7 +287,7 @@
   "label": "Bridge direction",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Bridging angle override. If left to zero, the bridging angle will be calculated ",
   "type": "coFloat"
  },
@@ -358,7 +358,7 @@
   "label": "Chamber temperature",
   "max": 80.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Higher chamber temperature can help suppress or reduce warping and potentially lead to higher interlayer bonding strength for high temperature materials like ABS, ASA, PC, PA and so on.",
   "type": "coInts"
  },
@@ -472,7 +472,7 @@
   "label": "Other layers",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature for layers except the initial one. ",
   "type": "coInts"
  },
@@ -481,7 +481,7 @@
   "label": "Initial layer",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature of the initial layer. ",
   "type": "coInts"
  },
@@ -596,7 +596,7 @@
   "label": "Normal printing",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "The default acceleration of both normal printing and travel except initial layer",
   "type": "coFloats"
  },
@@ -918,7 +918,7 @@
   "label": "Other layers",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature for layers except the initial one. ",
   "type": "coInts"
  },
@@ -927,7 +927,7 @@
   "label": "Initial layer",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature of the initial layer. ",
   "type": "coInts"
  },
@@ -1249,7 +1249,7 @@
  "filament_cooling_before_tower": {
   "label": "Wipe tower cooling",
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Temperature drop before entering filament tower",
   "type": "coFloats"
  },
@@ -1265,7 +1265,7 @@
   "label": "Density",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "g/cm\u00c2\u00b3",
+  "sidetext": "g/cm\u00b3",
   "tooltip": "Filament density. For statistics only",
   "type": "coFloats"
  },
@@ -1334,7 +1334,7 @@
   "label": "Flush temperature",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "temperature when flushing filament. 0 indicates the upper bound of the recommended nozzle temperature range",
   "type": "coInts"
  },
@@ -1342,7 +1342,7 @@
   "label": "Flush temperature",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Flush temperature used in fast purge mode.",
   "type": "coInts"
  },
@@ -1351,7 +1351,7 @@
   "max": 200.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s",
+  "sidetext": "mm\u00b3/s",
   "tooltip": "Volumetric speed when flushing filament. 0 indicates the max volumetric speed",
   "type": "coFloats"
  },
@@ -1406,7 +1406,7 @@
   "max": 200.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s",
+  "sidetext": "mm\u00b3/s",
   "tooltip": "This setting stands for how much volume of filament can be melted and extruded per second. ",
   "type": "coFloats"
  },
@@ -1432,7 +1432,7 @@
   "label": "Minimal purge on wipe tower",
   "min": 0.0,
   "mode": "comDevelop",
-  "sidetext": "mm\u00c2\u00b3",
+  "sidetext": "mm\u00b3",
   "tooltip": "After a tool change, the exact position of the newly loaded filament inside ",
   "type": "coFloats"
  },
@@ -1495,7 +1495,7 @@
   "label": "Extruder change",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "To prevent oozing, the nozzle temperature will be cooled during ramming. Therefore, the ramming time must be greater than the cooldown time. 0 means disabled.",
   "type": "coInts"
  },
@@ -1503,14 +1503,14 @@
   "label": "Hotend change",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "To prevent oozing, the nozzle temperature will be cooled during ramming. Note: only a cooldown command and fan activation are triggered, reaching the target temperature is not guaranteed. 0 means disabled.",
   "type": "coInts"
  },
  "filament_preheat_temperature_delta": {
   "label": "Preheat temperature delta",
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Temperature delta applied during pre-heating before tool change.",
   "type": "coFloats"
  },
@@ -1518,7 +1518,7 @@
   "label": "Filament change",
   "min": 1.0,
   "mode": "comSimple",
-  "sidetext": "mm\u00c2\u00b3",
+  "sidetext": "mm\u00b3",
   "tooltip": "The volume of material to prime extruder on tower.",
   "type": "coFloats"
  },
@@ -1526,7 +1526,7 @@
   "label": "Hotend change",
   "min": 1.0,
   "mode": "comSimple",
-  "sidetext": "mm\u00c2\u00b3",
+  "sidetext": "mm\u00b3",
   "tooltip": "The volume of material required to prime the extruder for a hotend change on the tower.",
   "type": "coFloats"
  },
@@ -1557,7 +1557,7 @@
   "max": 200.0,
   "min": -1.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s",
+  "sidetext": "mm\u00b3/s",
   "tooltip": "The maximum volumetric speed for ramming before extruder change, where -1 means using the maximum volumetric speed.",
   "type": "coFloats"
  },
@@ -1566,7 +1566,7 @@
   "max": 200.0,
   "min": -1.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s",
+  "sidetext": "mm\u00b3/s",
   "tooltip": "The maximum volumetric speed for ramming before a hotend change, where -1 means using the maximum volumetric speed.",
   "type": "coFloats"
  },
@@ -1667,7 +1667,7 @@
   "label": "Interface layer print temperature",
   "min": -1.0,
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Print temperature for prime tower interface layer (where different materials meet). If set to -1, use max recommended nozzle temperature.",
   "type": "coInts"
  },
@@ -1683,7 +1683,7 @@
   "label": "Tower ironing area",
   "min": 0.0,
   "mode": "comDevelop",
-  "sidetext": "mm\u00c2\u00b2",
+  "sidetext": "mm\u00b2",
   "tooltip": "Ironing area for prime tower interface layer (where different materials meet).",
   "type": "coFloats"
  },
@@ -2161,7 +2161,7 @@
   "label": "Other layers",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature for layers except the initial one. ",
   "type": "coInts"
  },
@@ -2170,7 +2170,7 @@
   "label": "Initial layer",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature of the initial layer. ",
   "type": "coInts"
  },
@@ -2210,7 +2210,7 @@
   "max": 360.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Angle for sparse infill pattern, which controls the start or main direction of line",
   "type": "coFloat"
  },
@@ -2244,7 +2244,7 @@
   "max": 360.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "This parameter adds a slight rotation to each layer of infill to create a cross texture.",
   "type": "coFloat"
  },
@@ -2290,7 +2290,7 @@
   "label": "Initial layer",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Acceleration of initial layer. Using a lower value can improve build plate adhensive",
   "type": "coFloats"
  },
@@ -2355,7 +2355,7 @@
   "label": "Initial layer travel",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "The acceleration of travel of initial layer",
   "type": "coFloats"
  },
@@ -2363,7 +2363,7 @@
   "label": "Inner wall",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Acceleration of inner walls. 0 means using normal printing acceleration",
   "type": "coFloats"
  },
@@ -2446,7 +2446,7 @@
   "max": 360.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Orientation of interlock beams.",
   "type": "coFloat"
  },
@@ -2490,7 +2490,7 @@
   "max": 360.0,
   "min": 0.0,
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Angle for ironing, which controls the relative angle between the top surface and ironing",
   "type": "coFloat"
  },
@@ -2781,7 +2781,7 @@
   "full_label": "Maximum acceleration for extruding",
   "min": 0.0,
   "mode": "comSimple",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Maximum acceleration for extruding (M204 P)",
   "type": "coFloats"
  },
@@ -2790,7 +2790,7 @@
   "full_label": "Maximum acceleration for retracting",
   "min": 0.0,
   "mode": "comSimple",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Maximum acceleration for retracting (M204 R)",
   "type": "coFloats"
  },
@@ -2800,7 +2800,7 @@
   "min": 0.0,
   "mode": "comDevelop",
   "readonly": true,
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Maximum acceleration for travel (M204 T)",
   "type": "coFloats"
  },
@@ -3002,7 +3002,7 @@
   "label": "Max volumetric slope negative",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s\u00c2\u00b2",
+  "sidetext": "mm\u00b3/s\u00b2",
   "tooltip": "This experimental setting is used to limit the speed of change in extrusion rate. ",
   "type": "coFloat"
  },
@@ -3010,7 +3010,7 @@
   "label": "Max volumetric slope positive",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b3/s\u00c2\u00b2",
+  "sidetext": "mm\u00b3/s\u00b2",
   "tooltip": "This experimental setting is used to limit the speed of change in extrusion rate. ",
   "type": "coFloat"
  },
@@ -3076,7 +3076,7 @@
   "label": "Minimum sparse infill threshold",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm\u00c2\u00b2",
+  "sidetext": "mm\u00b2",
   "tooltip": "Sparse infill area which is smaller than threshold value is replaced by internal solid infill",
   "type": "coFloat"
  },
@@ -3157,7 +3157,7 @@
   "full_label": "Nozzle temperature",
   "label": "Other layers",
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature for layers after the initial one",
   "type": "coInts"
  },
@@ -3165,21 +3165,21 @@
   "full_label": "Initial layer nozzle temperature",
   "label": "Initial layer",
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature to print initial layer when using this filament",
   "type": "coInts"
  },
  "nozzle_temperature_range_high": {
   "label": "Max",
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "",
   "type": "coInts"
  },
  "nozzle_temperature_range_low": {
   "label": "Min",
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "",
   "type": "coInts"
  },
@@ -3207,7 +3207,7 @@
   "label": "Nozzle volume",
   "mode": "comAdvanced",
   "readonly": true,
-  "sidetext": "mm\u00c2\u00b3",
+  "sidetext": "mm\u00b3",
   "tooltip": "Volume of nozzle between the cutter and the end of nozzle",
   "type": "coFloats"
  },
@@ -3261,7 +3261,7 @@
   "label": "Outer wall",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Acceleration of outer wall. Using a lower value can improve quality",
   "type": "coFloats"
  },
@@ -3642,7 +3642,7 @@
   "label": "Prime volume",
   "min": 1.0,
   "mode": "comSimple",
-  "sidetext": "mm\u00c2\u00b3",
+  "sidetext": "mm\u00b3",
   "tooltip": "The volume of material to prime extruder on tower.",
   "type": "coFloat"
  },
@@ -4112,7 +4112,7 @@
   "max": 180.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "This option sets the threshold angle for applying a conditional scarf joint seam.\nIf the seam angle within the perimeter loop ",
   "type": "coInt"
  },
@@ -4409,7 +4409,7 @@
   "label": "Acceleration at ending height",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "type": "coFloats"
  },
  "slowdown_end_height": {
@@ -4434,7 +4434,7 @@
   "label": "Acceleration at starting height",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "type": "coFloats"
  },
  "slowdown_start_height": {
@@ -4505,7 +4505,7 @@
   "label": "Sparse infill",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2 or %",
+  "sidetext": "mm/s\u00b2 or %",
   "tooltip": "Acceleration of sparse infill. If the value is expressed as a percentage (e.g. 100%), it will be calculated based on the default acceleration.",
   "type": "coFloatsOrPercents"
  },
@@ -4577,7 +4577,7 @@
   "max": 75.0,
   "min": -75.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "The angle of the first set of 2D lattice elements in the Z direction. Zero is vertical.",
   "type": "coFloat"
  },
@@ -4587,7 +4587,7 @@
   "max": 75.0,
   "min": -75.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "The angle of the second set of 2D lattice elements in the Z direction. Zero is vertical.",
   "type": "coFloat"
  },
@@ -4692,7 +4692,7 @@
  "standby_temperature_delta": {
   "label": "Temperature variation",
   "mode": "comDevelop",
-  "sidetext": "\u00e2\u0088\u0086\u00c2\u00b0C",
+  "sidetext": "\u2206\u00b0C",
   "tooltip": "Temperature difference to be applied when an extruder is not active. ",
   "type": "coInt"
  },
@@ -4708,7 +4708,7 @@
   "label": "Other layers",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature for layers except the initial one. ",
   "type": "coInts"
  },
@@ -4717,7 +4717,7 @@
   "label": "Initial layer",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature of the initial layer. ",
   "type": "coInts"
  },
@@ -4733,7 +4733,7 @@
   "max": 359.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Use this setting to rotate the support pattern on the horizontal plane.",
   "type": "coFloat"
  },
@@ -5002,7 +5002,7 @@
   "max": 360.0,
   "min": 0.0,
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Angle for ironing, which controls the relative angle between the top surface and ironing",
   "type": "coFloat"
  },
@@ -5242,7 +5242,7 @@
   "max": 90.0,
   "min": 1.0,
   "mode": "comSimple",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Support will be generated for overhangs whose slope angle is below the threshold.",
   "type": "coInt"
  },
@@ -5321,7 +5321,7 @@
   "label": "Other layers",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature for layers except the initial one. ",
   "type": "coInts"
  },
@@ -5330,7 +5330,7 @@
   "label": "Initial layer",
   "max": 120.0,
   "min": 0.0,
-  "sidetext": "\u00c2\u00b0C",
+  "sidetext": "\u00b0C",
   "tooltip": "Bed temperature of the initial layer. ",
   "type": "coInts"
  },
@@ -5420,7 +5420,7 @@
   "label": "Top surface",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Acceleration of top surface infill. Using a lower value may improve top surface quality",
   "type": "coFloats"
  },
@@ -5497,7 +5497,7 @@
   "label": "Travel",
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "The acceleration of travel except initial layer",
   "type": "coFloats"
  },
@@ -5513,7 +5513,7 @@
   "label": "Short travel",
   "min": 0.0,
   "mode": "comDevelop",
-  "sidetext": "mm/s\u00c2\u00b2",
+  "sidetext": "mm/s\u00b2",
   "tooltip": "Acceleration used for short travel moves near external perimeters. ",
   "type": "coFloats"
  },
@@ -5539,7 +5539,7 @@
   "max": 60.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "This setting determines the maximum overhang angle that t he branches of tree support allowed to make.",
   "type": "coFloat"
  },
@@ -5559,7 +5559,7 @@
   "max": 15.0,
   "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "The angle of the branches' diameter as they gradually become thicker towards the bottom. ",
   "type": "coFloat"
  },
@@ -5689,7 +5689,7 @@
   "max": 59.0,
   "min": 1.0,
   "mode": "comAdvanced",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "When to create transitions between even and odd numbers of walls. A wedge shape with",
   "type": "coFloat"
  },
@@ -5750,7 +5750,7 @@
  "wipe_tower_rotation_angle": {
   "label": "Wipe tower rotation angle",
   "mode": "comDevelop",
-  "sidetext": "\u00c2\u00b0",
+  "sidetext": "\u00b0",
   "tooltip": "Wipe tower rotation angle with respect to x-axis.",
   "type": "coFloat"
  },

@@ -10,6 +10,12 @@ from pathlib import Path
 ADD = re.compile(r'def\s*=\s*this->add(?:_nullable)?\(\s*"([A-Za-z0-9_]+)"\s*,\s*(co[A-Za-z]+)\s*\)')
 
 
+def unescape(text: str) -> str:
+    """A C string literal's escapes read, and the rest kept as it is. Decoding the whole literal with "unicode_escape"
+    reads its UTF-8 bytes one character each: "°" came out as "Â°" and "mm²" as "mmÂ²"."""
+    return re.sub(r"\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)", lambda m: m.group(0).encode().decode("unicode_escape"), text)
+
+
 def parse(src: str) -> dict:
     out = {}
     marks = list(ADD.finditer(src))
@@ -32,7 +38,7 @@ def parse(src: str) -> dict:
         for name in ("label", "full_label", "category", "tooltip", "sidetext"):
             mm = re.search(rf'def->{name}\s*=\s*(?:_?L\(\s*)?"((?:[^"\\]|\\.)*)"', body)
             if mm:
-                e[name] = mm.group(1).encode().decode("unicode_escape")
+                e[name] = unescape(mm.group(1))
         mode = re.search(r"def->mode\s*=\s*(com[A-Za-z]+)", body)
         if mode:
             e["mode"] = mode.group(1)
@@ -43,7 +49,7 @@ def parse(src: str) -> dict:
 
 
 if __name__ == "__main__":
-    src = Path(sys.argv[1]).read_text()
+    src = Path(sys.argv[1]).read_text(encoding="utf-8")
     schema = parse(src)
-    Path(sys.argv[2]).write_text(json.dumps(schema, indent=1, sort_keys=True))
+    Path(sys.argv[2]).write_text(json.dumps(schema, indent=1, sort_keys=True), encoding="utf-8")
     print(f"{len(schema)} options -> {sys.argv[2]}")

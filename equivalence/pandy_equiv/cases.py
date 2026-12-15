@@ -63,8 +63,12 @@ def case_id(case: dict) -> str:
     return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
-def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=None, filaments=None, process=None, note="", args=None):
+def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=None, filaments=None, process=None, note="", args=None,
+         nozzle_volume_type=None):
+    """[nozzle_volume_type]: the flow type of each extruder, left first, as SliceJob.nozzleVolumeTypes passes it."""
     p, default_process, pla = PRINTERS[printer]
+    if nozzle_volume_type:
+        args = [*(args or []), "--nozzle-volume-type", ",".join(nozzle_volume_type)]
     c = {"printer": p, "process": process or default_process, "filaments": filaments or [pla],
          "objects": objects or FEATURE_PLATE, "process_overrides": overrides or {},
          "filament_overrides": filament_overrides or {}, "args": args or [], "note": note}
@@ -88,6 +92,10 @@ def smoke():
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "arachne"}, note="Arachne walls"),
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "classic"}, note="classic walls"),
         make("H2D", plate("cube", "cylinder"), filaments=[PRINTERS["H2D"][2]] * 2, note="H2D two nozzles"),
+        make("X2D", nozzle_volume_type=["High Flow", "High Flow"], note="X2D, two High Flow nozzles"),
+        make("X2D", plate("cube", "cylinder"), filaments=[PRINTERS["X2D"][2]] * 2, nozzle_volume_type=["High Flow", "Standard"],
+             note="X2D, High Flow left and Standard right"),
+        make("H2S", nozzle_volume_type=["High Flow"], note="H2S, one High Flow nozzle"),
     ]
     return cases
 

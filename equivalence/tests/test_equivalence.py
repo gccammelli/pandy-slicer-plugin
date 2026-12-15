@@ -84,6 +84,20 @@ class EquivalenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.materialise({**c, 'process_overrides': {'post_process': 'bad'}}, p)
 
+    def test_materialise_passes_nozzle_volume_types_like_the_app(self):
+        # The same command line as SliceJob.arguments() (NozzleVolumeTypeTest in the app): the option before --slice.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
+                patch.dict(cases.PRINTERS, {'M': ('M', 'P', 'F')}):
+            plain = cases.make('M')
+            self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json', '--slice', '0',
+                              '--export-3mf', 'out.gcode.3mf', 'model.3mf'], cases.materialise(plain, Path(tmp) / 'a'))
+            flow = cases.make('M', nozzle_volume_type=['High Flow', 'Standard'])
+            self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json',
+                              '--nozzle-volume-type', 'High Flow,Standard', '--slice', '0', '--export-3mf', 'out.gcode.3mf', 'model.3mf'],
+                             cases.materialise(flow, Path(tmp) / 'b'))
+            self.assertNotEqual(plain['id'], flow['id'])
+            self.assertNotIn('nozzle_volume_type', (Path(tmp) / 'b' / 'machine.json').read_text())
+
     def test_success_must_contain_effective_settings(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()):
             p = Path(tmp); c = example(); c['id'] = cases.case_id(c); cases.materialise(c, p)

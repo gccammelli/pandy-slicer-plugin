@@ -7,7 +7,7 @@ object PluginJob {
     fun parse(text: String?, model: ByteArray, schema: Schema): SliceJob {
         require(text != null && text.length <= PhoneProtocol.MAX_JSON) { "Invalid editor job." }
         val root = Json.parseToJsonElement(text).jsonObject
-        require(root.keys.all { it in setOf("version", "printer", "process", "filaments", "process_overrides", "filament_overrides", "printer_includes") }) { "Unsupported editor job field." }
+        require(root.keys.all { it in setOf("version", "printer", "process", "filaments", "process_overrides", "filament_overrides", "printer_includes", "nozzle_volume_type") }) { "Unsupported editor job field." }
         require(root["version"]?.jsonPrimitive?.intOrNull == 1) { "Unsupported protocol version." }
         fun name(value: JsonElement?): String {
             val s = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("Missing preset.")
@@ -30,7 +30,12 @@ object PluginJob {
                 }
             }
         }
+        val volumeTypes = root["nozzle_volume_type"]?.let { v ->
+            val list = (v as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            require(list != null && list.size in 1..SliceJob.MAX_EXTRUDERS && list.all { it != null && it in SliceJob.NOZZLE_VOLUME_TYPES }) { "Invalid nozzle volume type." }
+            list.filterNotNull()
+        }
         require(model.isNotEmpty() && model.size <= PhoneProtocol.MAX_MODEL) { "Invalid model size." }
-        return SliceJob(model, printer, process, filaments, settings("process_overrides"), settings("filament_overrides"), settings("printer_includes", true))
+        return SliceJob(model, printer, process, filaments, settings("process_overrides"), settings("filament_overrides"), settings("printer_includes", true), volumeTypes)
     }
 }

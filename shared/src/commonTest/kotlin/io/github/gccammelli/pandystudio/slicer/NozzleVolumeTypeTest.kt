@@ -54,6 +54,12 @@ class NozzleVolumeTypeTest {
         val e = assertFailsWith<IllegalArgumentException> { job("Dual", listOf("High Flow")).resolvedFiles(lib) }
         assertEquals("The nozzle volume types don't match the printer's 2 extruder(s).", e.message)
         assertFailsWith<IllegalArgumentException> { job("Single", listOf("High Flow", "High Flow")).resolvedFiles(lib) }
+        // A process override of nozzle_diameter changes the extruder count the engine sees.
+        val twoNozzles = mapOf("nozzle_diameter" to Setting.Many(listOf("0.4", "0.4")))
+        assertFailsWith<IllegalArgumentException> {
+            SliceJob(byteArrayOf(1), "Single", "Proc", listOf("PLA"), twoNozzles, nozzleVolumeTypes = listOf("High Flow")).resolvedFiles(lib)
+        }
+        assertTrue(SliceJob(byteArrayOf(1), "Single", "Proc", listOf("PLA"), twoNozzles, nozzleVolumeTypes = listOf("High Flow", "Standard")).resolvedFiles(lib).isNotEmpty())
         // The volume types are a command-line option only: no preset file carries them.
         assertTrue(job("Dual", listOf("High Flow", "High Flow")).files().values.none { it.decodeToString().contains("nozzle_volume_type") })
     }

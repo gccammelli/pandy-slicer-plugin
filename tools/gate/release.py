@@ -70,6 +70,8 @@ def protection_problems(rules: list) -> list:
     strict = any(r["type"] == "required_status_checks" and r["parameters"]["strict_required_status_checks_policy"] for r in rules)
     missing = {(gate.STATUS, ACTIONS_APP), ("unit-tests", ACTIONS_APP)} - checks
     problems = [f"main no longer requires {name}" for name, _ in sorted(missing)]
+    if not any(r["type"] == "pull_request" and r["parameters"].get("required_review_thread_resolution") for r in rules):
+        problems.append("main no longer requires review threads to be resolved")
     return problems + ([] if strict and any(r["type"] == "pull_request" for r in rules) else ["main accepts changes that skipped the gate"])
 
 

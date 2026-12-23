@@ -200,6 +200,7 @@ class RequirementsTest(unittest.TestCase):
     def test_engine_changes_need_the_comparison(self):
         self.assertEqual(["orca"], self.need({"engine/orca/b.py": "2"})["parity"])
         self.assertEqual(["bambu", "orca"], self.need({"engine/a.c": "2"})["parity"])
+        self.assertEqual(["bambu", "orca"], self.need({"third_party/bambustudio/a.cpp": "2"})["parity"], "sources aren't committed; if they ever are")
 
     def test_changes_to_the_comparison_need_it_run_again(self):
         self.assertEqual(["bambu", "orca"], self.need({"equivalence/pandy_equiv/compare.py": "2"})["parity"])

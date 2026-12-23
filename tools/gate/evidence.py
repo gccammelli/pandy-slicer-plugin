@@ -309,9 +309,9 @@ def orca_parity() -> tuple:
 
 def row_result(row: dict, exact: bool = False) -> str:
     """[exact]: only the same bytes as the official run count, not those of one of several."""
-    if row["status"] == "pass" or row["status"].startswith("pass") and not exact:
-        return "same"
     both = row["reference"]["sliced"] and row["candidate"]["sliced"]
+    if both and (row["status"] == "pass" or row["status"].startswith("pass") and not exact):
+        return "same"
     clean = not (row.get("settings_diff") or row["reference"]["profile_errors"] or row["candidate"]["profile_errors"])
     return "differs" if both and clean and row.get("compare") else "failed"
 

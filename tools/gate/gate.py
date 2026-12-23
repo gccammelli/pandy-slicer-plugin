@@ -100,7 +100,7 @@ def app_digest(commit: str) -> str:
 
 def engine_digest(commit: str, engine: str) -> str:
     """What the comparison with the official build depends on; app code can change without repeating those hours."""
-    return digest({p: v for p, v in tree(commit).items() if in_app(p) and p.startswith(("engine/", "equivalence/"))
+    return digest({p: v for p, v in tree(commit).items() if in_app(p) and p.startswith(("engine/", "equivalence/", "third_party/"))
                    and not (engine == "bambu" and p.startswith("engine/orca/"))})
 
 
@@ -154,7 +154,7 @@ def requirements(base: str, head: str) -> dict:
     for path in app:
         if path.startswith("engine/orca/"):
             parity.add("orca")
-        elif path.startswith("engine/"):  # shared start-up code and maths library: both engines
+        elif path.startswith(("engine/", "third_party/")):  # shared start-up code and maths library: both engines
             parity.update(ENGINES)
         elif path.startswith("equivalence/pandy_equiv/"):  # what both comparisons are made with
             parity.update(ENGINES)

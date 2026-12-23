@@ -129,7 +129,7 @@ class ParityTest(unittest.TestCase):
         self.assertEqual("same", evidence.row_result(self.row("pass-matches-reference-variant")))
         self.assertEqual("differs", evidence.row_result(self.row("pass-matches-reference-variant"), exact=True))
         self.assertEqual("differs", evidence.row_result(self.row()))
-        for bad in (self.row(sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
+        for bad in (self.row(sliced=False), self.row("pass-both-refused", sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
             self.assertEqual("failed", evidence.row_result(bad))
 
     def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass"):
@@ -245,10 +245,11 @@ class ApkTest(unittest.TestCase):
 
     def test_missing_protection_is_noticed(self):
         checks = [{"context": c, "integration_id": release.ACTIONS_APP} for c in ("merge-gate", "unit-tests")]
-        rules = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": checks, "strict_required_status_checks_policy": True}}]
+        rules = [{"type": "pull_request", "parameters": {"required_review_thread_resolution": True}}, {"type": "required_status_checks", "parameters": {"required_status_checks": checks, "strict_required_status_checks_policy": True}}]
         self.assertEqual([], release.protection_problems(rules))
         self.assertTrue(release.protection_problems(rules[:1]))
         self.assertTrue(release.protection_problems(rules[1:]))
+        self.assertTrue(release.protection_problems([{"type": "pull_request", "parameters": {}}, rules[1]]))
         for spoil in ([checks[0]], [checks[1]], [{**c, "integration_id": None} for c in checks]):
             self.assertTrue(release.protection_problems([rules[0], {**rules[1], "parameters": {**rules[1]["parameters"], "required_status_checks": spoil}}]))
 

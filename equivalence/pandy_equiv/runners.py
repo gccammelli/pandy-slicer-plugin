@@ -15,6 +15,11 @@ REPO = Path(__file__).resolve().parents[2]
 REFERENCE_IMAGE = "pandy-studio-reference:02.09.02.65"
 BUILD_IMAGE = "pandy-studio-build"
 SUDO = ["sudo", "-n"] if os.geteuid() != 0 else []
+QEMU = "/usr/bin/qemu-aarch64-static"  # in the container; PANDY_QEMU names another file on this machine
+
+
+def host_qemu() -> str:
+    return os.environ.get("PANDY_QEMU") or QEMU
 
 
 @dataclass
@@ -109,16 +114,16 @@ class Engine(Runner):
         return {"runner": self.name, "package": str(self.package), **package_identity(self.package)}
 
     def run(self, inputs, args, out_dir, timeout=3600):
-        if self.arch == 'aarch64' and not Path('/usr/bin/qemu-aarch64-static').is_file():
-            raise RuntimeError('QEMU is unavailable at /usr/bin/qemu-aarch64-static; use a real device runner')
+        if self.arch == 'aarch64' and not Path(host_qemu()).is_file():
+            raise RuntimeError(f'QEMU is unavailable at {host_qemu()}; set PANDY_QEMU or use a real device runner')
         work = _prepare(inputs, out_dir)
         t0 = time.time()
         exe = ["/pkg/bin/pandy-engine"]
         if self.arch == "aarch64":
-            exe = ["/usr/bin/qemu-aarch64-static", *exe]
+            exe = [QEMU, *exe]
         p = subprocess.run([*SUDO, "docker", "run", "--rm", "--network", "none", *pin(), "-u", "10001:10001",
                             "-v", f"{work}:/work", "-v", f"{self.package}:/pkg:ro", "-w", "/work",
-                            *(["-v", "/usr/bin/qemu-aarch64-static:/usr/bin/qemu-aarch64-static:ro"] if self.arch == "aarch64" else []),
+                            *(["-v", f"{Path(host_qemu()).resolve()}:{QEMU}:ro"] if self.arch == "aarch64" else []),
                             "-e", "HOME=/work/home", "-e", "LC_ALL=C", BUILD_IMAGE, *exe, *args, "--outputdir", "/work/out"],
                            capture_output=True, text=True, timeout=timeout)
         return _finish(work, out_dir, p, t0)

@@ -25,3 +25,9 @@ RUN dpkg --add-architecture arm64 \
 # Unsuffixed cross tool names for the autotools recipes (they call <prefix>-gcc).
 RUN for t in gcc g++ cpp gcc-ar gcc-nm gcc-ranlib; do ln -sf /usr/bin/aarch64-linux-gnu-$t-13 /usr/bin/aarch64-linux-gnu-$t; done
 RUN gcc --version | head -1 && aarch64-linux-gnu-g++-13 --version | head -1
+# Headers for the arm64 compiler's plugin (engine/x86-conversions), of exactly this compiler's build: the package archive
+# only keeps the newest, and installing that would replace the compiler.
+RUN cd /tmp && curl -fsSLo plugin.deb "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-13-plugin-dev-aarch64-linux-gnu_$(dpkg-query -W -f '${Version}' g++-13-aarch64-linux-gnu)_amd64.deb" \
+    && echo "28b2d9cbb658816a6d837192cb962e3af749cfb9770befd35c91163a6b6854a0  plugin.deb" | sha256sum -c - \
+    && apt-get update && apt-get download libgmp-dev libmpfr-dev libmpc-dev && for d in *.deb; do dpkg -x $d /opt/gcc-plugin; done \
+    && rm -f *.deb && rm -rf /var/lib/apt/lists/*

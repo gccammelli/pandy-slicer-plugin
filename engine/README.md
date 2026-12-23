@@ -33,6 +33,23 @@ are the same code as on Linux, not Android's). It is compiled with `-ffp-contrac
 FMA instruction on ARM by default, which x86-64 (no FMA in its baseline instruction set) never does, and fused results
 round differently. With it off, every floating-point operation is the same IEEE operation on both.
 
+Two more things make ARM compute as x86-64 does. Without them the phone's G-code differed from the official build's on
+18 of the 30 `smoke-stable` plates, always in the same lines:
+
+* **Eigen's order of operations** (`eigen-x86-order.h`, included ahead of every C++ source). Eigen's ARM code adds the
+  four numbers of a packet in another order than its x86-64 code, and lacks its versions of quaternion products and 4x4
+  inverses. The last digit then rounds differently: 0.02686 mm of filament instead of 0.02685.
+  `tests/eigen-parity.sh` compares about 150 kinds of operation bit for bit.
+* **Numbers that don't fit** (`x86-conversions/`, a compiler plugin). Upstream's tree supports look for the two points of
+  an overhang that are farthest apart and keep the largest squared distance, about 700 billion, in a 32-bit integer.
+  C++ doesn't define what that gives. On x86-64 it is the lowest integer, so every later pair counts as farther; on ARM
+  it is the highest, so none does. The support tips started elsewhere, and 1,600 of the plate's 30,000 lines differed.
+  The plugin puts a range check around every conversion to an integer, so that ARM gives x86-64's value, wherever the
+  next such overflow is. `x86-conversions/test.sh` compares it with the same code built for x86-64, and the build fails
+  if a conversion in the finished engine didn't go through the plugin and has no reason in `x86-conversions/check.py`.
+  Known limit: loops over `uint32` that the official build vectorises give other values than its single conversions for
+  numbers outside -2^31 to 2^32; the plugin gives the latter.
+
 ### Maths library
 
 The C maths functions (`sin`, `atan2`, `pow`, ...) come from glibc 2.39, the version the official build runs on

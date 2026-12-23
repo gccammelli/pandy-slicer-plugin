@@ -314,6 +314,24 @@ class EquivalenceTests(unittest.TestCase):
                 runner.run(Path('/input'), [], Path('/output'))
             prepare.assert_not_called()
 
+    def test_pandy_qemu_names_the_emulator_on_this_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qemu, work = Path(tmp).resolve() / 'my-qemu', Path(tmp) / 'work'
+            runner = runners.Engine(Path('/package'), 'aarch64')
+            with patch.dict('os.environ', {'PANDY_QEMU': str(qemu)}), patch.object(runners, '_prepare', return_value=work) as prepare, \
+                    patch.object(runners, '_finish'), patch.object(runners.subprocess, 'run') as run:
+                with self.assertRaisesRegex(RuntimeError, 'my-qemu'):
+                    runner.run(Path('/input'), [], Path('/output'))
+                prepare.assert_not_called()
+                qemu.write_text('')
+                runner.run(Path('/input'), ['--slice'], Path('/output'))
+            command = run.call_args[0][0]
+            self.assertIn(f'{qemu}:/usr/bin/qemu-aarch64-static:ro', command)  # another file here, the same path inside
+            self.assertEqual(['/usr/bin/qemu-aarch64-static', '/pkg/bin/pandy-engine', '--slice'], command[command.index(runners.BUILD_IMAGE) + 1:][:3])
+        with patch.dict('os.environ'):
+            runners.os.environ.pop('PANDY_QEMU', None)
+            self.assertEqual('/usr/bin/qemu-aarch64-static', runners.host_qemu())
+
     def test_desktop_full_resources_are_verified_without_accepting_changed_files(self):
         from types import SimpleNamespace
         full = {'resources_sha256': 'full', 'resources_files': 2}

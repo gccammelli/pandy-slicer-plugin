@@ -12,6 +12,7 @@ EXTRA=""
 sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
   set -e
   [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
+  if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi
   export CC=$ARCH-linux-gnu-gcc-13 CXX=$ARCH-linux-gnu-g++-13
   B=build/$ARCH/engine
   # Upstream's configure copies the GUI's FFmpeg libraries next to the binary; the engine never links them, so
@@ -46,4 +47,6 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo pandy-s
     python3 engine/tools/gen_traps.py \$B/link.log \$B/pandy-traps.c
     [ \$attempt = 6 ] && { tail -30 \$B/link.log; exit 1; }
   done
+  # arm64: every conversion to an integer as x86-64 does it, or a reason why not (engine/x86-conversions).
+  if [ $ARCH = aarch64 ]; then python3 engine/x86-conversions/check.py \$B/pandy-engine.map \$B/pandy-engine; fi
   ls -l \$B/pandy-engine"

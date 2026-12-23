@@ -149,6 +149,8 @@ These are upstream bugs; the engine keeps them, so it behaves as the official bu
 sudo docker build -t pandy-studio-reference:02.09.02.65 ../pandy-slicer/pandy_slicer
 python3 run.py profiles
 python3 run.py check --suite smoke --candidate x86_64
+# The arm64 engine, emulated: /usr/bin/qemu-aarch64-static, or the file PANDY_QEMU names.
+PANDY_QEMU=/path/to/qemu-aarch64-static python3 run.py check --suite smoke-stable --candidate aarch64
 python3 run.py check --suite benchy --candidate device:SERIAL --package ../build/aarch64/package --ref-runs 5
 python3 run.py check --suite sweep --candidate device:SERIAL --package ../build/aarch64/package
 ```

@@ -17,6 +17,7 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$J
   -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
     set -e
     [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
+    if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi
     export CC=$ARCH-linux-gnu-gcc-13 CXX=$ARCH-linux-gnu-g++-13
     cmake -S third_party/bambustudio/deps -B build/$ARCH/deps -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DDESTDIR=/repo/build/$ARCH/deps/destdir -DDEP_DOWNLOAD_DIR=/repo/build/downloads \

@@ -21,8 +21,11 @@ set(PANDY_ARM64_GLIB "-I/opt/arm64-glib/usr/lib/aarch64-linux-gnu/glib-2.0/inclu
 # -ffp-contract=off cannot stop; without the macro it multiplies and adds separately, rounding as x86-64's SSE2 does.
 # (Found by counting fmadd/fmla in the engine: Eigen kernels inside mesh slicing and placement used them.)
 set(PANDY_NO_FMA "-ffp-contract=off -U__ARM_FEATURE_FMA")
-set(CMAKE_C_FLAGS_INIT "${PANDY_NO_FMA} ${PANDY_ARM64_GLIB}")
-set(CMAKE_CXX_FLAGS_INIT "${PANDY_NO_FMA} ${PANDY_ARM64_GLIB}")
+# A floating-point number too large for the integer it is converted to gives the value x86-64 gives (engine/x86-conversions).
+# The compiler refuses to run without the plugin.
+set(PANDY_X86_CONVERSIONS "-fplugin=/repo/build/x86-conversions/plugin.so")
+set(CMAKE_C_FLAGS_INIT "${PANDY_NO_FMA} ${PANDY_X86_CONVERSIONS} ${PANDY_ARM64_GLIB}")
+set(CMAKE_CXX_FLAGS_INIT "${PANDY_NO_FMA} ${PANDY_X86_CONVERSIONS} ${PANDY_ARM64_GLIB}")
 
 # Desktop libraries that GUI recipes look up (wxWidgets' GTK port, OpenGL) but the static arm64 engine never links:
 # the lookups are satisfied with the x86-64 files so configuration succeeds; nothing is linked against them.

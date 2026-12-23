@@ -279,6 +279,14 @@ def row_result(row: dict, exact: bool = False) -> str:
     return "differs" if both and clean and row.get("compare") else "failed"
 
 
+def unsafe(out: Path, row: dict, image) -> bool:
+    """Whether a G-code that differs fails a safety check that the official one passes. No known difference excuses that."""
+    sys.path.insert(0, str(ROOT / "equivalence"))
+    from pandy_equiv import safety
+    official = ROOT / "build/equiv/reference" / hashlib.sha256(str(image).encode()).hexdigest()[:16] / row["id"] / "run0/out.gcode.3mf"
+    return bool(set(safety.problems(out / "candidate" / row["id"] / "out.gcode.3mf")) - set(safety.problems(official)))
+
+
 def tally(rounds: list) -> dict:
     """Case -> how often it matched, differed and failed, over every recorded run."""
     counts = {}
@@ -314,9 +322,12 @@ def bambu_parity(inputs: str, binary: str) -> tuple:
             raise SystemExit("A comparison didn't finish. Nothing was posted; run this again to continue.")
         rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
         image = json.loads((out / "run.json").read_text())["reference"].get("image_id")
+        results = {r["id"]: row_result(r, suite == STABLE) for r in rows}
+        # run.py keeps the G-code of every row it failed.
+        results |= {r["id"]: "failed" for r in rows if results[r["id"]] == "differs" and r["status"] == "FAIL" and unsafe(out, r, image)}
         with ledger.open("a") as f:
             f.write(json.dumps({"inputs": inputs, "binary": binary, "suite": suite, "ref_runs": ref_runs, "reference_image": image,
-                                "cases": {r["id"]: row_result(r, suite == STABLE) for r in rows}}) + "\n")
+                                "cases": results}) + "\n")
 
     while sum(r["suite"] == STABLE for r in rounds()) < gate.STABLE_RUNS:
         compare(STABLE, 1)
@@ -369,6 +380,8 @@ def bambu_version() -> str:
 
 
 def catalog(args):
+    if ROOT != HERE.parents[1]:
+        raise SystemExit("The catalog is part of a change: build it with that change's own checkout and tools.")
     must("./gradlew", "-q", "-Ppandy.testbed", ":app:assembleDebug")
     (ROOT / gate.CATALOG).write_text(json.dumps(gate.apk_catalog(TEST_APK), indent=1) + "\n")
     print(f"Wrote {gate.CATALOG}. Anything missing from it since the last version needs the maintainer's approval.")

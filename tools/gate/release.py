@@ -97,6 +97,18 @@ def merge_problems(commit: str, last: str) -> tuple:
     return problems, comments
 
 
+def earlier_evidence(last: str, app: str) -> list:
+    """If the app is still what [last] released, its evidence is on older pull requests: back to the one that made it so."""
+    comments = []
+    for sha in gate.git("rev-list", "--first-parent", last).decode().split():
+        if gate.app_digest(sha) != app:
+            break
+        for p in gate.api(f"repos/{REPO}/commits/{sha}/pulls"):
+            if p["merge_commit_sha"] == sha and p["merged_at"] and p["base"]["ref"] == "main":
+                comments += gate.pages(f"repos/{REPO}/issues/{p['number']}/comments")
+    return comments
+
+
 def push_tag(commit: str, tag: str):
     """With the deploy key that the tag ruleset makes an exception for; the workflow's own token may not create v* tags."""
     if not os.environ.get("RELEASE_KEY"):
@@ -131,7 +143,8 @@ def publish(args):
     problems += merges
 
     # The whole app as it will ship, both engines, whichever pull request the evidence was posted on.
-    found, versions, app = gate.records(comments), gate.engine_versions(commit), gate.app_digest(commit)
+    versions, app = gate.engine_versions(commit), gate.app_digest(commit)
+    found = gate.records(comments + earlier_evidence(last, app))
     need = gate.requirements(last, commit)
     phones = gate.latest([r for r in found if r["app"] == app], "phone", "engine")
     for engine in gate.ENGINES:

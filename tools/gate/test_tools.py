@@ -1,5 +1,6 @@
 """The scripts around the gate: what counts as a review, as a comparison, as the tested APK, and what the guard stops."""
 import contextlib
+import hashlib
 import json
 import subprocess
 import sys
@@ -37,6 +38,11 @@ class ReviewTest(unittest.TestCase):
                 evidence.checkout_of(1)
             pr["labels"] = [{"name": gate.APPROVED}]
             self.assertEqual(pr, evidence.checkout_of(1))
+
+    def test_the_catalog_is_not_built_from_another_checkout(self):
+        with mock.patch.object(evidence, "ROOT", Path("/elsewhere")), mock.patch.object(evidence, "run") as ran, self.assertRaises(SystemExit):
+            evidence.catalog(None)
+        ran.assert_not_called()
 
     def test_a_reviewer_sees_the_committed_files_and_nothing_else(self):
         seen = {}
@@ -97,7 +103,7 @@ class ParityTest(unittest.TestCase):
         for bad in (self.row(sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
             self.assertEqual("failed", evidence.row_result(bad))
 
-    def comparisons(self, outcomes, inputs="i"):
+    def comparisons(self, outcomes, inputs="i", unsafe=()):
         """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
         calls = []
 
@@ -112,7 +118,7 @@ class ParityTest(unittest.TestCase):
             if suite != evidence.STABLE:
                 calls.append(suite)
 
-        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake):
+        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
             return (*evidence.bambu_parity(inputs, "b"), calls)
 
     def setUp(self):
@@ -132,6 +138,20 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(50, extra["counts"]["b"]["differs"])
         self.assertEqual([], self.comparisons(never)[3], "the same engine can't be tried again")
         self.assertEqual(50, len(self.comparisons(never, "another engine")[3]))
+
+    def test_unsafe_gcode_is_no_mere_difference(self):
+        self.assertEqual("failed", self.comparisons({"a": lambda n: n > 0}, unsafe=["a"])[0]["a"])
+
+    def test_unsafe_is_what_the_official_gcode_is_not(self):
+        row, image = {"id": "a"}, "x"
+        official = self.root / "build/equiv/reference" / hashlib.sha256(b"x").hexdigest()[:16] / "a/run0"
+        for folder, heat in ((official, 200), (self.root / "ok/candidate/a", 210), (self.root / "hot/candidate/a", 400)):
+            folder.mkdir(parents=True)
+            with zipfile.ZipFile(folder / "out.gcode.3mf", "w") as z:
+                z.writestr("Metadata/plate_1.gcode", f"G28\n; CHANGE_LAYER\nM104 S{heat}\n")
+        with mock.patch.object(evidence, "ROOT", self.root), mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
+            self.assertFalse(evidence.unsafe(self.root / "ok", row, image), "levelling is missing in both")
+            self.assertTrue(evidence.unsafe(self.root / "hot", row, image))
 
     def test_one_failure_outweighs_every_match(self):
         self.assertEqual("failed", evidence.result_of({"same": 9, "differs": 0, "failed": 1}))
@@ -172,6 +192,13 @@ class ApkTest(unittest.TestCase):
             self.assertEqual({"assets/engine-resources.zip", "assets/orca-resources.zip", "lib/arm64-v8a/a.so"}, set(gate.apk_files(apk)))
             self.assertEqual(["printer X1", "process setting wall_loops"], gate.apk_catalog(apk)["orca"])
 
+    def test_an_unchanged_app_keeps_its_evidence(self):
+        pull = lambda sha: [{"merge_commit_sha": sha, "merged_at": "x", "base": {"ref": "main"}, "number": int(sha)}]
+        with mock.patch.multiple(gate, git=lambda *a: b"4\n3\n2\n1\n", app_digest=lambda sha: "old" if sha in "21" else "new",
+                                 api=lambda path: pull(path.split("/")[-2]), pages=lambda path: [path.split("/")[-2]]):
+            self.assertEqual(["4", "3"], release.earlier_evidence("v1", "new"))
+            self.assertEqual([], release.earlier_evidence("v1", "newer"))
+
     def test_missing_protection_is_noticed(self):
         checks = [{"context": c, "integration_id": release.ACTIONS_APP} for c in ("merge-gate", "unit-tests")]
         rules = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": checks, "strict_required_status_checks_policy": True}}]
@@ -194,6 +221,9 @@ class GuardTest(unittest.TestCase):
                         f"gh api repos/{self.REPO}/rulesets -f name=x", f"gh api repos/{self.REPO}/rulesets/1 --input x",
                         f"gh workflow disable merge-gate.yml --repo {self.REPO}", f"gh release create v0.1.6 a.apk --repo {self.REPO}",
                         f"gh release edit v0.1.6 --draft=false -R {self.REPO}", f"gh pr merge 5 --admin --squash -R {self.REPO}",
+                        f"gh release edit v0.1.6 --draft=False -R {self.REPO}", f"gh release create v0.1.6 --draft=0 -R {self.REPO}",
+                        f"gh api -X PATCH repos/{self.REPO}/releases/1 -F draft=false", f"gh api repos/{self.REPO}/git/refs -f ref=refs/tags/v0.1.6",
+                        "cd pandy-slicer-plugin && git push origin +v0.1.6", "cd pandy-slicer-plugin && git push origin 'v0.1.6'",
                         "cd pandy-slicer-plugin && git push origin v0.1.6", "cd ~/projects/pandy-slicer-plugin && gh pr edit 4 --add-label maintainer-approved"):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
@@ -216,7 +246,7 @@ class GuardTest(unittest.TestCase):
     def test_ordinary_work_is_not(self):
         for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",
                         f"gh release create v0.1.6 a.apk --draft --repo {self.REPO}", f"gh release view v0.1.5 --repo {self.REPO}",
-                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", "ls"):
+                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release create v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/releases/latest", "ls"):
             with self.subTest(command):
                 self.assertFalse(self.blocked(command))
 

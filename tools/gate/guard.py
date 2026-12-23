@@ -13,14 +13,16 @@ import sys
 REPO = "pandy-slicer-plugin"
 WRITES = r"(-X|--method)[ =]?(?!GET\b)\w+|\s(-f|-F|--field|--raw-field|--input)\b"
 PUSH = r"\bgit(\s+(-[cC]\s+\S+|--?[\w-]+(=\S+)?))*\s+push\b"
+TRUE = r"--draft(=(true|t|1))?(\s|$)"  # gh reads any other value, in any case, as false or an error
 RULES = (
     (lambda c: re.search(r"gh\s+api\b", c) and re.search(r"/(rulesets|branches/[^/\s]+/protection|actions/permissions)", c) and re.search(WRITES, c),
      "changing the repository's rules"),
     (lambda c: re.search(r"gh\s+workflow\s+disable|actions/workflows/[^/\s]+/disable", c), "disabling a workflow"),
     (lambda c: re.search(r"gh\s+pr\s+merge\b.*--admin", c), "merging past the rules"),
-    (lambda c: re.search(r"gh\s+release\s+create\b", c) and not re.search(r"--draft(?!=false)", c), "releasing without the Release workflow"),
-    (lambda c: re.search(r"gh\s+release\s+edit\b.*--draft=false", c), "releasing without the Release workflow"),
-    (lambda c: re.search(PUSH + r".*[\s:](refs/tags/)?v\d", c) or re.search(PUSH + r".*--(follow-)?tags", c), "pushing a release tag"),
+    (lambda c: re.search(r"gh\s+release\s+create\b", c) and not re.search(TRUE, c, re.I), "releasing without the Release workflow"),
+    (lambda c: re.search(r"gh\s+release\s+edit\b.*--draft=", c) and not re.search(TRUE, c, re.I), "releasing without the Release workflow"),
+    (lambda c: re.search(r"gh\s+api\b", c) and re.search(r"/(releases|git/refs|git/tags)\b", c) and re.search(WRITES, c), "releasing without the Release workflow"),
+    (lambda c: re.search(PUSH + r".*[\s:+](refs/tags/)?v\d", c) or re.search(PUSH + r".*--(follow-)?tags", c), "pushing a release tag"),
     (lambda c: "maintainer-approved" in c and re.search(r"gh\s+(pr|issue|api)\b", c), "giving the maintainer's approval"),
 )
 
@@ -44,7 +46,7 @@ def main() -> int:
         where = os.path.join(folder, os.path.expanduser(elsewhere.group(1).strip("'\""))) if elsewhere else folder
         for matches, what in RULES:
             # The repository may be named in the command or be where it runs.
-            if matches(part) and (REPO in command or not re.search(r"gccammelli/", part) and is_ours(where)):
+            if matches(part.replace('"', "").replace("'", "")) and (REPO in command or not re.search(r"gccammelli/", part) and is_ours(where)):
                 print(f"Stopped: {what} on {REPO} is the maintainer's to do. See tools/gate/README.md.", file=sys.stderr)
                 return 2
     return 0

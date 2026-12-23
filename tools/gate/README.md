@@ -32,7 +32,9 @@ Lost settings, refused slices and failed safety checks can't be excused that way
 
 ## Producing the proof
 
-In a clean checkout of the pull request's newest commit, with the engines built:
+In a clean checkout of the pull request's newest commit. `phone` and `parity` build the engines themselves, so an older
+build can't stand in for it. The phone needs both engines, so keep one checkout for this, with both sources under
+`third_party/`, and switch it from pull request to pull request: only what changed is built again.
 
     python3 tools/gate/evidence.py catalog                       # app or engine changed: commit the result if it did
     python3 tools/gate/evidence.py parity PR --engine orca       # and bambu, as needed
@@ -72,5 +74,5 @@ APK has the release key, name and version, and its engines are byte for byte the
 - The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
-- The phone test shows which engine files ran. That they were built from this source rests on the version in their
-  G-code and on the comparison, and the release's own app code isn't compared with a rebuild.
+- The phone test builds the engines and shows which files ran, but a build reuses what its tools consider unchanged, and
+  the release's own app code isn't compared with a rebuild.

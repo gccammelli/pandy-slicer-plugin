@@ -91,6 +91,33 @@ class PublicTest(unittest.TestCase):
         self.assertIn('"--standalone"', (HERE / "evidence.py").read_text())
 
 
+class BuildTest(unittest.TestCase):
+    def test_an_old_configuration_is_dropped_when_the_inputs_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, ran = Path(tmp) / "build/orca/x86_64/engine", []
+            out.mkdir(parents=True)
+
+            def built(inputs):
+                (out / "build.ninja").touch()
+                with mock.patch.multiple(evidence, ROOT=Path(tmp), must=lambda *c: ran.append((*c, (out / "build.ninja").exists()))), \
+                        mock.patch.object(gate, "engine_digest", return_value=inputs):
+                    evidence.build("orca", "x86_64")
+                return ran[-1]
+
+            script = "engine/orca/build-engine.sh"
+            self.assertEqual([(script, "x86_64", False), (script, "x86_64", True), (script, "x86_64", False)], [built("a"), built("a"), built("b")])
+
+    def test_a_failed_build_is_not_taken_for_a_good_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stamp = Path(tmp) / "build/orca/x86_64/engine/gate-inputs"
+            stamp.parent.mkdir(parents=True)
+            stamp.write_text("old")
+            with mock.patch.multiple(evidence, ROOT=Path(tmp), must=mock.Mock(side_effect=SystemExit)), mock.patch.object(gate, "engine_digest", return_value="new"), \
+                    self.assertRaises(SystemExit):
+                evidence.build("orca", "x86_64")
+            self.assertFalse(stamp.exists())
+
+
 class ParityTest(unittest.TestCase):
     def row(self, status="FAIL", sliced=True, errors=(), **more):
         side = {"sliced": sliced, "profile_errors": list(errors)}

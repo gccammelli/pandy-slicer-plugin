@@ -7,7 +7,7 @@
   evidence.py catalog                               write catalog.json from the built test app, to commit
   evidence.py parity PR --engine orca|bambu         compare the x86-64 engine with the official build (hours)
 
-Run it in a clean checkout of the pull request's newest commit, with the engines built. Results come from the checks
+Run it in a clean checkout of the pull request's newest commit; phone and parity build the engines first. Results come from the checks
 themselves; there is no way to type one in. A failed check is posted too, and blocks until it passes. Raw output stays
 in ~/.local/state/pandy-gate. Comments are public: nothing about the machine or the phone's serial number goes in them.
 """
@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -38,7 +39,7 @@ MODELS = ("opencode-go/gpt-6-luna", "opencode-go/glm-5.3-flash", "opencode-go/de
 OPENCODE = Path.home() / ".opencode/bin/opencode"
 TEST_PACKAGE = "io.github.gccammelli.pandy.slicer.testbed"
 TEST_APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
-ORCA_IMAGE = os.environ.get("PANDY_ORCA_IMAGE", "pandy-orca-build")
+ORCA_IMAGE = os.environ.get("ORCA_IMAGE", "pandy-orca-build")  # as Orca's build scripts name it
 ORCA_QEMU_IMAGE = os.environ.get("PANDY_ORCA_QEMU_IMAGE", "pandy-orca-qemu")
 # Machine-written files: reviewers get the names, not megabytes of values. The record lists them.
 GENERATED = ("equivalence/schema.json", "equivalence/layout.json", "equivalence/profiles.json",
@@ -197,6 +198,30 @@ def review(args):
         raise SystemExit(f"No review from {', '.join(failed)}")
 
 
+# ---- the engines, built from the commit under test
+
+def upstream(engine: str):
+    """Orca's build checks its own pinned source."""
+    if engine == "bambu":
+        source, wanted = ROOT / "third_party/bambustudio", f"v{gate.engine_versions('HEAD')['bambu']}"
+        if gate.git("-C", source, "status", "--porcelain").strip() or wanted not in gate.git("-C", source, "tag", "--points-at", "HEAD").decode().split():
+            raise SystemExit(f"{source.relative_to(ROOT)} isn't an unchanged checkout of {wanted}. Nothing was posted.")
+
+
+def build(engine: str, arch: str):
+    """Runs the engine's build scripts, so that no older engine is taken for this commit's: minutes if nothing changed."""
+    upstream(engine)
+    scripts, out = ("engine/orca", ROOT / "build/orca" / arch / "engine") if engine == "orca" else ("engine", ROOT / "build" / arch / "engine")
+    stamp, inputs = out / "gate-inputs", gate.engine_digest("HEAD", engine)
+    if not stamp.exists() or stamp.read_text() != inputs:
+        # The scripts keep these when they find them, whatever changed since.
+        for kept in (stamp, out / "build.ninja", out / "CMakeCache.txt", ROOT / "build/glibc/libpandy-x86libm.a"):
+            kept.unlink(missing_ok=True)
+    must(f"{scripts}/build-deps.sh", arch)
+    must(f"{scripts}/build-engine.sh", arch)
+    stamp.write_text(inputs)
+
+
 # ---- both engines on the phone
 
 def generator(threemf: Path) -> str:
@@ -210,6 +235,10 @@ def generator(threemf: Path) -> str:
 
 def phone(args):
     checkout_of(args.number)
+    for engine in gate.ENGINES:
+        build(engine, "aarch64")
+    must("engine/package-android.sh")
+    must(sys.executable, "engine/orca/package.py")
     adb = ("adb", "-s", args.serial)
     # phone-smoke.py takes its plates, and Orca's expected G-code, from the official build's run of the same cases.
     cases = sorted({case for checks in gate.PHONE_CHECKS.values() for _, case in checks})
@@ -350,6 +379,9 @@ def parity(args):
     head = clean_head()
     inputs = gate.engine_digest(head, args.engine)
     declared = gate.engine_versions(head)[args.engine]
+    build(args.engine, "x86_64")
+    if args.engine == "bambu":
+        shutil.copy2(ROOT / "build/x86_64/engine/pandy-engine", ROOT / "build/x86_64/package/bin/pandy-engine")
     path = ROOT / ("build/orca/x86_64/engine/pandy-engine" if args.engine == "orca" else "build/x86_64/package/bin/pandy-engine")
     binary = hashlib.sha256(path.read_bytes()).hexdigest()
     cases, version, extra = orca_parity() if args.engine == "orca" else bambu_parity(inputs, binary)

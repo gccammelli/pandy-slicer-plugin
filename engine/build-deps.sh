@@ -13,7 +13,9 @@ TOOLCHAIN=""
 [ "$ARCH" = aarch64 ] && TARGETS=${TARGETS/dep_OpenSSL dep_CURL /} && TOOLCHAIN="-DCMAKE_TOOLCHAIN_FILE=/repo/engine/toolchains/aarch64-linux-gnu.cmake -DPKG_CONFIG_EXECUTABLE=/repo/engine/tools/pkg-config-arm64 -DOPENGL_opengl_LIBRARY=/usr/lib/x86_64-linux-gnu/libOpenGL.so -DOPENGL_glx_LIBRARY=/usr/lib/x86_64-linux-gnu/libGLX.so -DOPENGL_gl_LIBRARY=/usr/lib/x86_64-linux-gnu/libGL.so -DOPENGL_egl_LIBRARY=/usr/lib/x86_64-linux-gnu/libEGL.so"
 # The recipes patch sources with "git apply", which misreads the paths when it finds this repository around the build
 # folder (and fails in a git worktree): GIT_CEILING_DIRECTORIES keeps git from looking there.
+# OpenCV and wxWidgets compile the time of the build in: they get the release's own (see build-engine.sh).
 sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$JOBS" -e GIT_CEILING_DIRECTORIES=/repo \
+  -e SOURCE_DATE_EPOCH="$(git -C "$ROOT/third_party/bambustudio" log -1 --format=%ct)" \
   -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
     set -e
     [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64

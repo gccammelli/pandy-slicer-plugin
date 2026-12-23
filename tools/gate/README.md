@@ -34,7 +34,7 @@ Lost settings, refused slices and failed safety checks can't be excused that way
 ## Producing the proof
 
 In a clean checkout of the pull request's newest commit. `phone` and `parity` build the engines themselves, so an older
-build can't stand in for it. The phone needs both engines, so keep one checkout for this, with both sources under
+build can't stand in for it. Use a clone, not a git worktree, because the build containers see only that folder. The phone needs both engines, so keep one checkout for this, with both sources under
 `third_party/`, and switch it from pull request to pull request: only what changed is built again.
 
     python3 tools/gate/evidence.py catalog PR                    # app or engine changed: commit the result if it did
@@ -73,6 +73,8 @@ APK has the release key, name and version, and its engines are byte for byte the
 
 - main: changes through pull requests only, squash only, threads resolved, `merge-gate` and `unit-tests` required from
   GitHub Actions, branch up to date, no bypass for anyone.
+- Whoever may edit releases could publish by hand on a tag that a broken-off run left behind. GitHub can't refuse that, but the next
+  release does, unless the APK is the one the workflow checked.
 - `v*` tags: only a deploy key creates them. Its private half is the secret `RELEASE_KEY` of the `release` environment,
   which only main's workflows may use. Nobody changes or deletes a tag.
 

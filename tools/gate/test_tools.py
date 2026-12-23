@@ -246,6 +246,53 @@ class ConfinedTest(unittest.TestCase):
         asked.assert_not_called()
 
 
+class PhoneTest(unittest.TestCase):
+    def test_another_app_on_the_phone_leaves_no_record(self):
+        """The phone is shared: [swapped] checks in, someone else installs another build."""
+        checks = sum(map(len, gate.PHONE_CHECKS.values()))
+        for swapped, posts in ((None, 2), (0, 0), (1, 0), (checks - 1, 1)):
+            done, posted = [], []
+
+            def adb(command, **_):
+                if "sha256sum" in command:
+                    sha = "other" if swapped is not None and len(done) > swapped else hashlib.sha256(b"apk").hexdigest()
+                    return subprocess.CompletedProcess(command, 0, f"{sha}  /data/app/base.apk\n")
+                return subprocess.CompletedProcess(command, 0, "package:/data/app/base.apk\n")
+
+            def smoke(*command, **_):
+                done.append(command)
+                return subprocess.CompletedProcess(command, 1)
+
+            with self.subTest(swapped=swapped), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "test.apk").write_bytes(b"apk")
+                with mock.patch.multiple(evidence, ROOT=Path(tmp), TEST_APK=Path(tmp, "test.apk"), checkout_of=lambda _: {}, build_test_app=lambda: None, must=lambda *_: None, run=smoke,
+                                         new_record=lambda kind, _: {"kind": kind, "commit": "a"}, folder=lambda *_: Path(tmp), post=lambda _, record, *__: posted.append(record["engine"])), \
+                        mock.patch.multiple(gate, apk_files=lambda _: {}, apk_catalog=lambda _: {"bambu": [], "orca": []}, catalog=lambda _: {}, engine_versions=lambda _: {"bambu": "1", "orca": "2"}), \
+                        mock.patch.object(evidence.subprocess, "run", side_effect=adb), self.assertRaises(SystemExit):
+                    evidence.phone(mock.Mock(number=1, serial="x"))
+                self.assertEqual(posts, len(posted))
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_every_pull_request_with_the_commit_is_judged(self):
+        """The step itself, with a gh that answers from a list and the real jq."""
+        step = (HERE.parents[1] / ".github/workflows/merge-gate.yml").read_text().split("        run: |\n", 1)[1].split("\n\n  evaluate:")[0]
+        step = "\n".join(line[10:] for line in step.splitlines())
+        a, b, c = "a" * 40, "b" * 40, "c" * 40
+        pulls = [{"number": n, "head": {"sha": h}, "merge_commit_sha": m} for n, h, m in ((1, a, b), (2, a, None), (3, c, None))]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "pulls.json").write_text(json.dumps(pulls))
+            Path(tmp, "gh").write_text(f'#!/bin/bash\nexec jq -c "$4" "{tmp}/pulls.json"\n')
+            Path(tmp, "gh").chmod(0o755)
+            for number, sha, before, found in (("", a, "", [1, 2]), ("", b, "", [1]), ("", "d" * 40, "", []), ("3", "", "", [3]), ("2", a, "", [1, 2]),
+                                               ("3", c, a, [1, 2, 3]), ("9", a, "", [1, 2, 9])):  # 3 had a until now; 9 was closed
+                with self.subTest(number, sha=sha[:1], before=before[:1]):
+                    out = Path(tmp, "out")
+                    out.write_text("")
+                    subprocess.run(["bash", "-c", step], check=True, env={"PATH": f"{tmp}:/usr/bin:/bin", "NUMBER": number, "SHA": sha, "BEFORE": before, "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(out)})
+                    self.assertEqual(found, json.loads(out.read_text().removeprefix("numbers=")))
+
+
 class PathTest(unittest.TestCase):
     def test_the_build_is_not_told_the_signing_key(self):
         def gradle(command, env, **_):
@@ -455,21 +502,43 @@ class ApkTest(unittest.TestCase):
         good = {"draft": False, "html_url": "u", "assets": [{"name": release.ASSET, "digest": "sha256:s"}]}
         other = good | {"assets": [{"name": release.ASSET, "digest": "sha256:t"}]}
         wrong = (other, good | {"assets": []}, good | {"assets": [{"name": release.ASSET}]}, good | {"assets": good["assets"] * 2}, good | {"assets": [{"name": "x.apk", "digest": "sha256:s"}]})
-        for before, after, sent in ((good, good, ["draft=false"]), *((w, good, []) for w in wrong), *((good, w, ["draft=false", "draft=true"]) for w in (*wrong, good | {"draft": True}))):
+        draft, back = good | {"draft": True}, ["draft=false", "draft=true"]
+        # What GitHub says to: a look before, publishing, a look after (only if publishing failed), making it a draft again. None: no answer.
+        for before, publish, look, again, sent, message in (
+                (good, good, None, None, back[:1], None), *((w, good, None, None, [], "isn't the one") for w in wrong), (good, draft, None, None, back[:1], "still a draft"),
+                *((good, w, None, draft, back, "still a draft") for w in wrong), (good, other, None, None, back, "look at v1"),
+                (good, None, good, None, back[:1], None), (good, None, draft, None, back[:1], "still a draft"), (good, None, other, draft, back, "still a draft"),
+                (good, None, None, None, back[:1], "look at v1")):
             changes = []
 
             def api(_, *args):
                 if args:
                     changes.append(args[3])
-                return after if args else before
+                said = {"draft=false": publish, "draft=true": again}[args[3]] if args else look if changes else before
+                if said is None:
+                    raise gate.Refused("no answer")
+                return said
 
-            with self.subTest(before=before, after=after), mock.patch.object(gate, "api", side_effect=api):
-                if before == after:
+            with self.subTest(before=before, publish=publish, look=look, again=again), mock.patch.object(gate, "api", side_effect=api):
+                if message is None:
                     self.assertEqual("u", release.undraft("r", "c", "v1", "s"))
                 else:
-                    with self.assertRaises(gate.Refused):
+                    with self.assertRaisesRegex(gate.Refused, message):
                         release.undraft("r", "c", "v1", "s")
                 self.assertEqual(sent, changes)
+
+    def test_the_last_release_is_one_the_workflow_checked(self):
+        status = {"context": release.CHECKED, "state": "success", "creator": {"login": "github-actions[bot]"}, "description": "s"}
+        for tag, digest, statuses, fine in (("v2", "s", [status], True), ("v2", "s", [{**status, "description": "older"}, status], True), ("v2", "t", [status], False), ("v2", "s", [], False),
+                                            ("v2", "s", [{**status, "creator": {"login": "someone"}}], False), ("v2", "s", [{**status, "context": "x"}], False), ("v2", "s", [{**status, "state": "failure"}], False),
+                                            (release.FIRST[0], release.FIRST[1], [], True), (release.FIRST[0], "s", [status], False), ("v0.1.5", release.FIRST[1], [], False)):
+            said = {"tag_name": tag, "assets": [{"name": release.ASSET, "digest": f"sha256:{digest}"}]}
+            with self.subTest(tag, digest=digest, statuses=statuses), mock.patch.multiple(gate, api=lambda _: said, pages=lambda _: statuses, git=lambda *_: b"c"):
+                if fine:
+                    self.assertEqual(tag, release.last_release())
+                else:
+                    with self.assertRaises(gate.Refused):
+                        release.last_release()
 
     def test_missing_protection_is_noticed(self):
         checks = [{"context": c, "integration_id": release.ACTIONS_APP} for c in ("merge-gate", "unit-tests")]
@@ -514,13 +583,17 @@ class GuardTest(unittest.TestCase):
                         f"gh api repos/{self.REPO}/pulls/7/reviews --input review.json", f"gh api -X POST repos/{self.REPO}/issues/4/labels --input x", f"gh api -X PATCH repos/{self.REPO}/issues/4 --input x", f"gh release create v0.1.6 --draft -R {self.REPO}",
                         f"gh api graphql -f query='mutation {{ addPullRequestReview(input: {{event: APPROVE}}) }}' # {self.REPO}", f"gh pr create --label maintainer-approved-1a -R {self.REPO}",
                         f"gh release edit v0.1.6 --draft=false -R {self.REPO} --notes 'Use --draft for previews'", f'gh release create v0.1.6 -R {self.REPO} --notes "Use --draft for previews"',
+                        f"gh api -X POST repos/{self.REPO}/pulls/5/reviews/123/events --input e.json", "cd pandy-slicer-plugin && gh api graphql --input m.json",
+                        f"gh api --method=PUT repos/{self.REPO}/rulesets/1 --input x", f"gh api -XDELETE repos/{self.REPO}/git/refs/tags/v0.1.6", f"echo x | gh api repos/{self.REPO}/releases --input -",
+                        f'V="$(gh release create v0.1.6 -R {self.REPO})"', f"for i in 1; do gh pr review 7 -a -R {self.REPO}; done", "(cd pandy-slicer-plugin && git push --tags)",
+                        f"git commit -m \"don't\" && gh pr review 7 --approve -R {self.REPO}", f"cat <<E\nit isn't\nE\ngh pr review 7 --approve -R {self.REPO}",
                         f'gh pr merge 5 -R {self.REPO} --body "one\ntwo \\"three\\"; four" --admin', f"bash -c 'cd /tmp; gh pr merge 5 --admin -R {self.REPO}'"):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
 
     def test_a_checkout_is_known_by_its_origin(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, repo in (("ours", self.REPO), ("our own", self.REPO), ("other", "gccammelli/pandy"), ("other one", "gccammelli/pandy")):
+            for name, repo in (("ours", self.REPO), ("our own", self.REPO), ('our"own', self.REPO), ("our\\own", self.REPO), ("other", "gccammelli/pandy"), ("other one", "gccammelli/pandy")):
                 subprocess.run(["git", "init", "-q", f"{tmp}/{name}"], check=True)
                 subprocess.run(["git", "-C", f"{tmp}/{name}", "remote", "add", "origin", f"https://github.com/{repo}.git"], check=True)
             for push in ("git push origin v0.1.6", "git -c credential.helper= push -q origin HEAD:main v0.1.6", "git push origin HEAD:refs/tags/v0.1.6",
@@ -531,7 +604,8 @@ class GuardTest(unittest.TestCase):
                     self.assertTrue(self.blocked(f"cd {tmp}/ours && {push}"))
                     self.assertFalse(self.blocked(f"cd ../other && {push}", f"{tmp}/ours"))
             self.assertTrue(self.blocked(f"git -C {tmp}/ours push origin v0.1.6"))
-            for ours, other in ((f"'{tmp}/our own'", f"'{tmp}/other one'"), (f'"{tmp}/our own"', f'"{tmp}/other one"'), (f"{tmp}/our\\ own", f"{tmp}/other\\ one"), (f"{tmp}/'our own'", f"{tmp}/'other one'")):
+            for ours, other in ((f"'{tmp}/our own'", f"'{tmp}/other one'"), (f'"{tmp}/our own"', f'"{tmp}/other one"'), (f"{tmp}/our\\ own", f"{tmp}/other\\ one"), (f"{tmp}/'our own'", f"{tmp}/'other one'"),
+                                (f"'{tmp}/our\"own'", f"'{tmp}/other one'"), (f"'{tmp}/our\\own'", f"'{tmp}/other one'")):
                 with self.subTest(ours):
                     self.assertTrue(self.blocked(f"cd {ours} && gh pr review 5 --approve"))
                     self.assertTrue(self.blocked(f"git -C {ours} push origin v0.1.6"))
@@ -542,7 +616,10 @@ class GuardTest(unittest.TestCase):
     def test_ordinary_work_is_not(self):
         for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",
                         f"gh release view v0.1.5 --repo {self.REPO}",
-                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release edit v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/issues/4/comments --input x", f"gh api repos/{self.REPO}/releases/latest",
+                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release edit v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/issues/4/comments --input x",
+                        f"gh api -X GET repos/{self.REPO}/issues -f per_page=100 -f labels=maintainer-approved-1a", f"gh api repos/{self.REPO}/issues/4/comments -f body='about the maintainer-approved label'",
+                        f"gh release edit v0.1.6 --draft=true -R {self.REPO} --notes 'Document --draft=false behaviour'", f"gh pr comment 5 -R {self.REPO} --body 'run gh pr review 7 --approve; then git push --tags'",
+                        "gh api graphql -f query='query { repository(name: \"pandy-slicer-plugin\") { label(name: \"maintainer-approved-1a\") { id } } }'", f"gh api repos/{self.REPO}/releases/latest",
                         f"gh pr edit 4 --remove-label maintainer-approved -R {self.REPO}", f"gh pr list --label maintainer-approved-1a -R {self.REPO}",
                         f"gh api repos/{self.REPO}/issues/4/labels --jq '.[] | select(.name | startswith(\"maintainer-approved\"))'", f"gh api repos/{self.REPO}/pulls/7/reviews", f"gh api -X DELETE repos/{self.REPO}/issues/4/labels/maintainer-approved", "ls"):
             with self.subTest(command):

@@ -290,6 +290,14 @@ def generator(threemf: Path) -> str:
     return match.group(1) if match else "unknown"
 
 
+def still_ours(adb: tuple, sha256: str):
+    """The phone can be shared: refuses unless the app on it is the one with this hash."""
+    path = subprocess.run([*adb, "shell", "pm", "path", TEST_PACKAGE], capture_output=True, text=True).stdout.split("package:")[-1].strip()
+    said = subprocess.run([*adb, "shell", "sha256sum", path], capture_output=True, text=True).stdout.split() if path else []
+    if said[:1] != [sha256]:
+        raise SystemExit("The phone doesn't have the app that was just built. The engine being tested gets no record.")
+
+
 def phone(args):
     tested = new_record("phone", checkout_of(args.number))
     build_test_app()
@@ -303,10 +311,7 @@ def phone(args):
         apk = Path(shutil.copy2(TEST_APK, tmp))
         local, files, offered = hashlib.sha256(apk.read_bytes()).hexdigest(), gate.apk_files(apk), gate.apk_catalog(apk)
         must(*adb, "install", "-r", apk)
-    path = subprocess.run([*adb, "shell", "pm", "path", TEST_PACKAGE], capture_output=True, text=True, check=True).stdout.split("package:")[-1].strip()
-    installed = subprocess.run([*adb, "shell", "sha256sum", path], capture_output=True, text=True, check=True).stdout.split()[0]
-    if installed != local:
-        raise SystemExit("The phone doesn't run the app that was just built. Nothing was posted.")
+    still_ours(adb, local)
     system = subprocess.run([*adb, "shell", "getprop", "ro.build.version.release"], capture_output=True, text=True, check=True).stdout.strip()
     phones = ROOT / "build/orca/phones" / args.serial
     all_passed = True
@@ -315,6 +320,7 @@ def phone(args):
         for check, case in sorted(gate.PHONE_CHECKS[engine]):
             before = set(phones.glob("*")) if phones.exists() else set()
             code = run(sys.executable, "engine/orca/phone-smoke.py", "--serial", args.serial, "--engine", engine, "--case", case, "--check", check).returncode
+            still_ours(adb, local)  # another session may use the phone too: then this check may have been of its app
             made = (set(phones.glob("*")) if phones.exists() else set()) - before
             result = {}
             if len(made) == 1 and (output := made.pop()).joinpath("result.json").exists():

@@ -26,6 +26,9 @@ CERTIFICATE = "389504096b87bb5b901d89e9afd3fc7d8668a75f16e90f2027f2618c820ed38c"
 ASSET = "pandy-slicer-plugin.apk"
 ACTIONS_APP = 15368
 TESTS = "unit-tests"
+CHECKED = "release-apk"  # a status on the tagged commit; its description is the SHA-256 of the APK that passed
+# The last release made before that status existed: raise it if another one comes out before this is merged.
+FIRST = ("v0.1.6", "2b53015fad0a34cde9838ac167a7f118dbdd9be96212ac68729ba012080a6570")
 GITHUB_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"  # api.github.com/meta
 
 
@@ -139,14 +142,36 @@ def holds_only(release: dict, sha: str) -> bool:
     return [(a["name"], a.get("digest")) for a in release["assets"]] == [(ASSET, f"sha256:{sha}")]
 
 
+def last_release() -> str:
+    """The tag everything since is judged from. Someone could publish by hand on a tag that a broken-off run left behind, so its APK
+    must be the one the workflow checked."""
+    release = gate.api(f"repos/{REPO}/releases/latest")
+    tag = release["tag_name"]
+    commit = gate.git("rev-parse", f"{tag}^{{commit}}").decode().strip()
+    checked = [s["description"] for s in gate.pages(f"repos/{REPO}/commits/{commit}/statuses")
+               if s["context"] == CHECKED and s["state"] == "success" and s["creator"]["login"] == "github-actions[bot]"]
+    if tag == FIRST[0]:
+        checked = [FIRST[1]]
+    if not any(holds_only(release, sha) for sha in checked):
+        raise gate.Refused(f"{tag}'s APK isn't one this workflow checked")
+    return tag
+
+
 def undraft(release: str, commit: str, tag: str, sha: str) -> str:
     """Anyone who can edit the draft could have changed its APK since it was checked, so look right before and after."""
     if not holds_only(gate.api(release), sha):
         raise gate.Refused("the draft's APK isn't the one that was checked")
-    done = gate.api(release, "-X", "PATCH", "-F", "draft=false", "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}", "-f", "make_latest=true")
-    if done["draft"] or not holds_only(done, sha):
-        gate.api(release, "-X", "PATCH", "-F", "draft=true")
-        raise gate.Refused("GitHub didn't publish the APK that was checked")
+    try:
+        try:
+            done = gate.api(release, "-X", "PATCH", "-F", "draft=false", "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}", "-f", "make_latest=true")
+        except gate.Refused:
+            done = gate.api(release)  # it may have been published all the same
+        if not done["draft"] and not holds_only(done, sha):
+            done = gate.api(release, "-X", "PATCH", "-F", "draft=true")
+    except gate.Refused as e:
+        raise gate.Refused(f"look at {tag} on GitHub: it may be published, with an APK that wasn't checked ({e})")
+    if done["draft"]:
+        raise gate.Refused(f"{tag} isn't published; it is still a draft")
     return done["html_url"]
 
 
@@ -156,7 +181,7 @@ def publish(args):
     if gate.git("rev-parse", "origin/main").decode().strip() != commit:
         raise gate.Refused("main moved; run this again")
     code, name = version_of(commit)
-    last = gate.api(f"repos/{REPO}/releases/latest")["tag_name"]
+    last = last_release()
     problems = [] if name == args.version else [f"main is version {name}, not {args.version}"]
     if code <= version_of(last)[0]:
         problems.append(f"versionCode {code} isn't higher than the one in {last}")
@@ -196,6 +221,7 @@ def publish(args):
     if args.check_only:
         print(f"v{name} may be published.")
         return
+    gate.api(f"repos/{REPO}/statuses/{commit}", "-f", "state=success", "-f", f"context={CHECKED}", "-f", f"description={sha}")  # for last_release()
     if not tagged:  # it is when an earlier run stopped before publishing
         push_tag(commit, f"v{name}")
     url = undraft(f"repos/{REPO}/releases/{drafts[0]['id']}", commit, f"v{name}", sha)

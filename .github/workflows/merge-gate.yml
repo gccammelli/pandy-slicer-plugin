@@ -4,7 +4,7 @@ name: Merge gate
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited, closed]
   issue_comment:
     types: [created, edited, deleted]
   check_run:
@@ -37,15 +37,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
-          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha }}
+          # Also what this pull request's commit is or was: another one with the same commit may have been refused because of it.
+          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [ -n "$NUMBER" ]; then
-            [[ "$NUMBER" =~ ^[0-9]+$ ]]
-            echo "numbers=[$NUMBER]" >> "$GITHUB_OUTPUT"
-          else
-            echo "numbers=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "[.[] | select(.head.sha == \"$SHA\" or .merge_commit_sha == \"$SHA\") | .number]")" >> "$GITHUB_OUTPUT"
-          fi
+          [[ "$NUMBER" =~ ^[0-9]*$ && "$SHA$BEFORE" =~ ^[0-9a-f]*$ ]]
+          same="[.[] | select([.head.sha, .merge_commit_sha] | any(. == \"$SHA\" or . == \"$BEFORE\")) | .number]"
+          echo "numbers=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "$same + [$NUMBER] | unique")" >> "$GITHUB_OUTPUT"
 
   evaluate:
     needs: find

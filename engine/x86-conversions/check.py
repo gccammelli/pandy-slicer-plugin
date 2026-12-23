@@ -3,6 +3,7 @@
 plugin, or is in the list below with the reason why it needn't, and unless every C++ source of the slicer itself was
 compiled with eigen-x86-order.h. Runs in the build container, from /repo.
 Usage: check.py <linker map> <engine>"""
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +14,7 @@ NM = "aarch64-linux-gnu-"
 CONVERT = re.compile(r"\t(fcvt[zanmp][su]|fjcvtzs)\t")
 SECTION = ".note.pandy.x86conv"
 MARK = "x86conv 1"
+LATE = re.compile(r"\.ltrans\d*\.ltrans\.o$")  # the linker's temporary file for what is compiled at link time
 # Object files the plugin didn't compile: (archive, member): how many conversions, and why ARM may do them its own way.
 ANGLE = "glibc, reduces an angle to a quarter turn: the number of quarter turns, which it keeps within range"
 TABLE = "glibc, looks up a table: the index, from a number it has already limited"
@@ -58,7 +60,7 @@ def eigen_missing(used) -> list:
     noted, missing = {}, []
     for path, member in own:
         if path not in noted:
-            text = subprocess.run([NM + "objdump", "-h", path], capture_output=True, text=True).stdout
+            text = output(NM + "objdump", "-h", path)
             current, have = None, set()
             for line in text.splitlines():
                 if ":     file format" in line:
@@ -76,10 +78,13 @@ def link_time(map_file: Path):
     from a temporary file, but the plugin had its turn when they were compiled, or it didn't."""
     text = map_file.read_text(errors="replace")
     for path in sorted(set(re.findall(r"^LOAD (\S+\.(?:a|o))$", text, re.M))):
-        if not Path(path).is_file():
+        if LATE.search(path):
             continue
+        with open(path, "rb") as f:
+            if f.read(4) not in (b"!<ar", b"\x7fELF"):
+                continue  # libm.a is a text that names the real libraries; they are listed too
         member, lto = None, set()
-        for line in subprocess.run([NM + "objdump", "-h", path], capture_output=True, text=True).stdout.splitlines():
+        for line in output(NM + "objdump", "-h", path).splitlines():
             if ":     file format" in line:
                 member = line.split(":")[0].strip() if path.endswith(".a") else None
             elif " .gnu.lto_" in line:
@@ -114,15 +119,17 @@ def scan(path: str):
 
 
 def main():
-    used = members(Path(sys.argv[1]))
+    map_file, engine = (Path(a).resolve() for a in sys.argv[1:3])
+    os.chdir(map_file.parent)  # the map names the slicer's own object files from here
+    used = members(map_file)
     if len(used) < 100:
         raise SystemExit(f"Only {len(used)} object files in the linker map: check.py no longer reads it")
     bad, excused, guarded, untouched = [], defaultdict(int), 0, defaultdict(set)
     without = eigen_missing(used)
     if without:
         raise SystemExit("Compiled without engine/eigen-x86-order.h: " + ", ".join(without[:10]) + (f" and {len(without) - 10} more" if len(without) > 10 else ""))
-    late = {(p, m) for p, m in used if re.search(r"\.ltrans\d*\.ltrans\.o$", p)}
-    for path, lto in link_time(Path(sys.argv[1])) if late else ():
+    late = {(p, m) for p, m in used if LATE.search(p)}
+    for path, lto in link_time(map_file) if late else ():
         notes = scan(path)[1]
         bad += [f"{Path(path).name}({m}): compiled at link time, and the plugin has not seen it" for m in lto if MARK not in notes.get(m, [])]
         print(f"  {Path(path).name}: {len(lto)} object files finished at link time")
@@ -144,7 +151,7 @@ def main():
                     excused[f"{name}({member}): {reason}"] += n
                 else:
                     bad.append(f"{name}({member}): {n} conversions the plugin has not seen, {allowed} explained")
-    total = sum(1 for l in output(NM + "objdump", "-d", "--no-show-raw-insn", sys.argv[2]).splitlines() if CONVERT.search(l))
+    total = sum(1 for l in output(NM + "objdump", "-d", "--no-show-raw-insn", str(engine)).splitlines() if CONVERT.search(l))
     print(f"{total} conversion instructions in the engine; {guarded} in object files the plugin compiled")
     for k, n in sorted(excused.items()):
         print(f"  {n:4} not guarded: {k}")

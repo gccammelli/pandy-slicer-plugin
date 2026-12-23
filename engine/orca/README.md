@@ -115,9 +115,14 @@ before anything else after an Eigen update.
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
    entry in `headless.c`, or the engine aborts.
 3. Set the version in `EngineKind.kt` and in the documents that name it.
-4. Run `smoke.py reference --all`, then regenerate the job fixture with
+4. In a workspace used for an earlier release, move `third_party/orcaslicer` and
+   the `deps` and `engine` folders under `build/orca/<arch>` away: the checkout
+   helper refuses another release's source, and CMake keeps the paths of the
+   last configuration. Run `checkout.py`, then `reference.py`, which replaces an
+   outdated AppImage and its extraction.
+5. Run `smoke.py reference --all`, then regenerate the job fixture with
    `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
-5. Build both architectures, run `tests/eigen-parity.sh`, `smoke.py engine --all`
+6. Build both architectures, run `tests/eigen-parity.sh`, `smoke.py engine --all`
    and the unit tests, then the phone checks under Validation.
 
 ## Presets and protocol
@@ -146,7 +151,8 @@ Orca. No request silently switches engines.
 ## Validation
 
 `reference.py` downloads the official AppImage and verifies GitHub's release
-asset SHA-256. `smoke.py` prepares identical jobs for reference and candidate.
+asset SHA-256. `smoke.py` fails a slice whose G-code names another Orca version
+than the pinned one. It prepares identical jobs for reference and candidate.
 Without options it runs four quick cases: X1 Carbon cube, Benchy and gear, plus
 an A1 cube. `--all` runs every case in its `CASES` table: also mixed feature
 plates on X1 Carbon, P1S, A1 mini and H2D, tree and normal supports, classic

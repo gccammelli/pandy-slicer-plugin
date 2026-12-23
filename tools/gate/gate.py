@@ -383,6 +383,9 @@ def pages(path: str, key=None) -> list:
 def evaluate(repo: str, number: int) -> tuple:
     pr = api(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"]
+    for other in pages(f"repos/{repo}/pulls?state=open&base=main"):
+        if other["head"]["sha"] == head and other["number"] != number:  # their labels and reviews differ, but the verdict is the commit's
+            raise Refused(f"#{other['number']} is open with the same commit; close one of them")
     git("fetch", "-q", "origin", f"refs/pull/{number}/head", pr["base"]["ref"])
     base = git("merge-base", head, f"origin/{pr['base']['ref']}").decode().strip()
     need = requirements(base, head)
@@ -393,8 +396,10 @@ def evaluate(repo: str, number: int) -> tuple:
 
 def main() -> int:
     repo, number = os.environ["GITHUB_REPOSITORY"], int(sys.argv[1])
-    if api(f"repos/{repo}/pulls/{number}")["state"] != "open":
-        print("Not open: nothing to decide.")
+    pr = api(f"repos/{repo}/pulls/{number}")
+    # The verdict is the commit's, so one about a change into another branch, which may need less, would count for main too.
+    if pr["state"] != "open" or pr["base"]["ref"] != "main":
+        print("Not an open pull request into main: nothing to decide.")
         return 0
     try:
         head, need, problems = evaluate(repo, number)

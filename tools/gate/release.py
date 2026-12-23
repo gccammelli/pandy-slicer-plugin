@@ -135,6 +135,21 @@ def push_tag(commit: str, tag: str):
         raise gate.Refused(f"the tag wasn't accepted: {run.stderr.strip()[:300]}")
 
 
+def holds_only(release: dict, sha: str) -> bool:
+    return [(a["name"], a.get("digest")) for a in release["assets"]] == [(ASSET, f"sha256:{sha}")]
+
+
+def undraft(release: str, commit: str, tag: str, sha: str) -> str:
+    """Anyone who can edit the draft could have changed its APK since it was checked, so look right before and after."""
+    if not holds_only(gate.api(release), sha):
+        raise gate.Refused("the draft's APK isn't the one that was checked")
+    done = gate.api(release, "-X", "PATCH", "-F", "draft=false", "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}", "-f", "make_latest=true")
+    if done["draft"] or not holds_only(done, sha):
+        gate.api(release, "-X", "PATCH", "-F", "draft=true")
+        raise gate.Refused("GitHub didn't publish the APK that was checked")
+    return done["html_url"]
+
+
 def publish(args):
     commit = gate.git("rev-parse", "HEAD").decode().strip()
     gate.git("fetch", "-q", "--tags", "origin", "main")
@@ -183,10 +198,8 @@ def publish(args):
         return
     if not tagged:  # it is when an earlier run stopped before publishing
         push_tag(commit, f"v{name}")
-    done = gate.api(f"repos/{REPO}/releases/{drafts[0]['id']}", "-X", "PATCH", "-F", "draft=false", "-f", f"tag_name=v{name}", "-f", f"target_commitish={commit}", "-f", "make_latest=true")
-    if done["draft"] or done["assets"][0].get("digest") not in (None, f"sha256:{sha}"):
-        raise gate.Refused("GitHub didn't publish the APK that was checked")
-    print(f"Published {done['html_url']} ({ASSET} sha256 {sha})")
+    url = undraft(f"repos/{REPO}/releases/{drafts[0]['id']}", commit, f"v{name}", sha)
+    print(f"Published {url} ({ASSET} sha256 {sha})")
 
 
 def draft(args):
@@ -198,7 +211,8 @@ def draft(args):
     keystore = os.environ["PANDY_KEYSTORE"]
     if "PANDY_KEYSTORE_PASSWORD" not in os.environ:
         raise gate.Refused("PANDY_KEYSTORE_PASSWORD isn't set")
-    subprocess.run(["./gradlew", "-q", ":app:assembleRelease"], check=True)
+    # The build doesn't sign, so it isn't told how to.
+    subprocess.run(["./gradlew", "-q", ":app:assembleRelease"], env={k: v for k, v in os.environ.items() if not k.startswith("PANDY_KEYSTORE")}, check=True)
     with tempfile.TemporaryDirectory() as tmp:
         aligned, apk = Path(tmp) / "aligned.apk", Path(tmp) / ASSET
         output(build_tool("zipalign"), "-f", "-p", "4", "app/build/outputs/apk/release/app-release-unsigned.apk", str(aligned))
@@ -214,13 +228,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("draft")
-    p.add_argument("--notes", required=True)
+    p.add_argument("--notes", type=os.path.abspath, required=True)
     p.set_defaults(run=draft)
     p = sub.add_parser("publish")
     p.add_argument("version")
     p.add_argument("--check-only", action="store_true")
     p.set_defaults(run=publish)
     args = parser.parse_args()
+    if os.environ.get("PANDY_KEYSTORE"):
+        os.environ["PANDY_KEYSTORE"] = os.path.abspath(os.environ["PANDY_KEYSTORE"])
     os.chdir(ROOT)
     os.environ.setdefault("ANDROID_HOME", str(Path.home() / "Android/Sdk"))
     try:

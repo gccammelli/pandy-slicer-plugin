@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate
@@ -50,6 +51,28 @@ def comment(record, i, author=gate.MAINTAINER):
 def judge(found=GOOD, need=NEED, pr=PR, checks=(CHECK,), others=(RABBIT,), author=gate.MAINTAINER, reviews=()):
     comments = [*others, *(comment(r, i + 2, author) for i, r in enumerate(found))]
     return gate.judge(pr, need, VERSIONS, "app", ENGINES, comments, list(checks), list(reviews))
+
+
+class VerdictTest(unittest.TestCase):
+    def test_only_open_pull_requests_into_main_get_one(self):
+        for state, base, posted in (("open", "main", True), ("closed", "main", False), ("open", "ci/other", False)):
+            calls = []
+
+            def api(path, *args):
+                calls.append(path)
+                return {"state": state, "base": {"ref": base}}
+
+            with self.subTest(state, base=base), mock.patch.dict(os.environ, GITHUB_REPOSITORY="o/r", GATE_POST="1", GATE_RUN_URL="u"), mock.patch.object(sys, "argv", ["gate.py", "5"]), \
+                    mock.patch.multiple(gate, api=api, evaluate=lambda *_: (HEAD, {}, [])):
+                gate.main()
+                self.assertEqual(posted, f"repos/o/r/statuses/{HEAD}" in calls)
+
+
+    def test_two_pull_requests_with_one_commit_get_no_success(self):
+        for number, sha, refused in ((5, HEAD, False), (6, OLD, False), (6, HEAD, True)):
+            with self.subTest(number, sha=sha), mock.patch.multiple(gate, api=lambda _: PR | {"base": {"ref": "main"}}, pages=lambda *_: [{"number": number, "head": {"sha": sha}}],
+                                                                    git=mock.Mock(side_effect=ValueError("went on"))), self.assertRaises(gate.Refused if refused else ValueError):
+                gate.evaluate("o/r", 5)
 
 
 class JudgeTest(unittest.TestCase):

@@ -21,8 +21,9 @@ AGY = Path.home() / ".local/bin/agy"
 SIGN_IN = Path.home() / ".gemini/antigravity-cli/antigravity-oauth-token"
 IMAGE = "python@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1"  # python:3.12-slim; by digest, because it holds the sign-in data
 HOSTS = ("oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "www.googleapis.com")
-KEEP = 5  # percent of the weekly quota that is never used here
-ENOUGH = 50  # percent of the five-hour quota a review may take: one that breaks off has used it for nothing
+# What a review may take, in percent: one that breaks off has used it for nothing. Gemini's took one or two of the week, Claude's 16.
+WEEK = {"gemini": 2, "claude": 20}
+HOURS = 50
 LOCKED = ("run", "--rm", "--pull=never", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--log-driver=none", "--pids-limit=512")
 # Denied by name: what agy would have to ask about ends the run, and denying / would deny /work as well.
 ELSEWHERE = "bin boot box.py dev etc home lib lib64 media mnt opt proc root run sbin srv sys tmp usr var".split()
@@ -90,7 +91,7 @@ def ask(model: str, prompt: str, folder: Path, timeout: int = 1800) -> str:
 
 def answer(model: str, prompt: str, folder: Path, timeout: int) -> str:
     week, hours = quota_left(model)
-    if week <= KEEP + 1 or hours < ENOUGH:
+    if week < WEEK[model.split("-")[0]] or hours < HOURS:
         raise NoReview(f"{week}% of the weekly and {hours}% of the five-hour quota is left")
     sign_in = SIGN_IN.read_text()
     secret, name, user = pieces(sign_in), f"pandy-review-{secrets.token_hex(4)}", f"{os.getuid()}:{os.getgid()}"

@@ -123,8 +123,11 @@ def post(number: int, record: dict, title: str, lines=()):
     print(f"Posted: {title}")
 
 
-def new_record(kind: str, **fields) -> dict:
-    head = clean_head()
+def new_record(kind: str, pr: dict, **fields) -> dict:
+    """About the commit checkout_of() allowed; post() refuses as well if another one is checked out by the end."""
+    head = pr["head"]["sha"]
+    if clean_head() != head:
+        raise SystemExit("The checkout changed since the check began. Nothing was posted.")
     return {"kind": kind, "commit": head, "app": gate.app_digest(head), **fields}
 
 
@@ -200,16 +203,17 @@ def ask(model: str, prompt: str, diff: bytes, transcript: Path):
 
 def review(args):
     pr = checkout_of(args.number)
+    head = pr["head"]["sha"]
     gate.git("fetch", "-q", "origin", pr["base"]["ref"])
-    base = gate.git("merge-base", "HEAD", f"origin/{pr['base']['ref']}").decode().strip()
-    omitted = gate.git("diff", "--name-only", base, "HEAD", "--", *GENERATED).decode().split()
-    diff = gate.git("diff", base, "HEAD", "--", ".", *(f":(exclude){g}" for g in GENERATED))
+    base = gate.git("merge-base", head, f"origin/{pr['base']['ref']}").decode().strip()
+    omitted = gate.git("diff", "--name-only", base, head, "--", *GENERATED).decode().split()
+    diff = gate.git("diff", base, head, "--", ".", *(f":(exclude){g}" for g in GENERATED))
     answers = Path(args.answers).read_text() if args.answers else ""
     before, failed = gate.records(gate.pages(f"repos/{REPO}/issues/{args.number}/comments")), []
     if any(m.startswith("agy/") for m in args.model or ()) and not gate.ours(pr):
         raise SystemExit("agy has its sign-in data within reach, so it reviews only the maintainer's own pull requests.")
     for model in args.model or MODELS:
-        record = new_record("review", model=model, base=base, omitted=omitted)
+        record = new_record("review", pr, model=model, base=base, omitted=omitted)
         out, nonce = folder(record, "reviews"), secrets.token_hex(6)
         earlier = gate.failed_reviews(before, record["commit"], gate.same_model(model))
         if earlier and not answers:
@@ -287,23 +291,25 @@ def generator(threemf: Path) -> str:
 
 
 def phone(args):
-    checkout_of(args.number)
-    tested = new_record("phone")  # now: post() refuses if the checkout has moved on by the end
+    tested = new_record("phone", checkout_of(args.number))
     build_test_app()
     adb = ("adb", "-s", args.serial)
     # phone-smoke.py takes its plates, and Orca's expected G-code, from the official build's run of the same cases.
     cases = sorted({case for checks in gate.PHONE_CHECKS.values() for _, case in checks})
     must(sys.executable, "engine/orca/reference.py")
     must(*docker(ORCA_IMAGE, "python3", "engine/orca/smoke.py", "reference", *(a for case in cases for a in ("--case", case))))
-    local = hashlib.sha256(TEST_APK.read_bytes()).hexdigest()
-    must(*adb, "install", "-r", TEST_APK)
+    # Another build could replace the file in the meantime, so everything is about this copy.
+    with tempfile.TemporaryDirectory(dir=folder(tested, "phone")) as tmp:
+        apk = Path(shutil.copy2(TEST_APK, tmp))
+        local, files, offered = hashlib.sha256(apk.read_bytes()).hexdigest(), gate.apk_files(apk), gate.apk_catalog(apk)
+        must(*adb, "install", "-r", apk)
     path = subprocess.run([*adb, "shell", "pm", "path", TEST_PACKAGE], capture_output=True, text=True, check=True).stdout.split("package:")[-1].strip()
     installed = subprocess.run([*adb, "shell", "sha256sum", path], capture_output=True, text=True, check=True).stdout.split()[0]
     if installed != local:
         raise SystemExit("The phone doesn't run the app that was just built. Nothing was posted.")
     system = subprocess.run([*adb, "shell", "getprop", "ro.build.version.release"], capture_output=True, text=True, check=True).stdout.strip()
     phones = ROOT / "build/orca/phones" / args.serial
-    all_passed, offered = True, gate.apk_catalog(TEST_APK)
+    all_passed = True
     for engine in gate.ENGINES:
         runs, version = [], "unknown"
         for check, case in sorted(gate.PHONE_CHECKS[engine]):
@@ -318,7 +324,7 @@ def phone(args):
             runs.append({"check": check, "case": case, "passed": code == 0 and bool(result), "md5_verified": result.get("md5_verified"),
                          "safety_problems": result.get("safety_problems"), "identical": result.get("gcode_identical_except_timestamp"),
                          "gcode_sha256": result.get("raw_gcode_sha256"), "seconds": result.get("seconds")})
-        record = dict(tested, engine=engine, engine_version=version, android=system, apk_sha256=local, apk_files=gate.apk_files(TEST_APK),
+        record = dict(tested, engine=engine, engine_version=version, android=system, apk_sha256=local, apk_files=files,
                       catalog_sha256=gate.catalog_digest(offered[engine]), runs=runs)
         (folder(record, "phone") / f"{engine}.json").write_text(json.dumps(record, indent=1))
         problems = gate.phone_problems(record, engine, gate.engine_versions(record["commit"])[engine],
@@ -451,8 +457,7 @@ def shipped(engine: Path) -> str:
 
 
 def parity(args):
-    checkout_of(args.number)
-    compared = new_record("parity")  # now: post() refuses if the checkout has moved on by the end
+    compared = new_record("parity", checkout_of(args.number))
     head = compared["commit"]
     inputs = gate.engine_digest(head, args.engine)
     declared = gate.engine_versions(head)[args.engine]
@@ -517,7 +522,7 @@ def main():
     for name, p in made.items():
         p.add_argument("number", type=int)
     made["review"].add_argument("--model", action="append", choices=MODELS + OTHER_MODELS)
-    made["review"].add_argument("--answers")
+    made["review"].add_argument("--answers", type=os.path.abspath)  # from here, not from the checkout under review
     made["phone"].add_argument("--serial", required=True)
     made["parity"].add_argument("--engine", choices=tuple(gate.ENGINES), required=True)
     args = parser.parse_args()

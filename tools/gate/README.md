@@ -12,7 +12,7 @@ The `merge-gate` status compares the pull request with main and works out what i
 | Anything | `unit-tests` passes, the branch contains the newest main, every review thread is resolved |
 | Anything but a version bump | two reviews by different models with nothing left to fix, and a finished CodeRabbit review, all of the exact commit |
 | Anything that goes into the app | both engines sliced on a phone, in one build of exactly these app files |
-| An engine, its version, its build scripts or the code that compares it | the full comparison with the official build. Shared code: both engines |
+| An engine, its version, its build scripts or the comparison in `equivalence/` | the full comparison with the official build. Shared code: both engines |
 | Printers or settings disappear from `catalog.json` | the maintainer's label `maintainer-approved-…`; the gate names it, and it is only good for that list |
 | Work from someone else's account or fork | the maintainer's approving review of the exact commit |
 
@@ -49,7 +49,7 @@ For someone else's pull request, read the change first, then run main's copy of 
 `review --model` picks the reviewers. The `agy/` ones are Gemini and Claude on an Antigravity plan. agy's own sandbox lets a model
 write files, run commands and go online, so `confined.py` runs it in a container (it needs Docker and the image named there): no
 network but a proxy to four Google hosts, no privileges, a read-only disk, and an agent that can only read the review copy. It
-never uses paid credits or the last 5% of the weekly quota, and doesn't start with less than half of the five-hour quota.
+never uses paid credits, and doesn't start when the weekly or five-hour quota that is left may not be enough to finish.
 If any part of this fails, there is no review.
 
 A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge
@@ -63,6 +63,8 @@ valid until the files they cover change.
 1. Merge a pull request that only raises `versionCode` and `versionName`. It needs no new tests.
 2. On the machine with the signing key: `PANDY_KEYSTORE=… PANDY_KEYSTORE_PASSWORD=… python3 tools/gate/release.py draft --notes FILE`
 3. `gh workflow run release.yml -f version=X.Y.Z`
+
+If step 3 stops after the tag, run it again. If main has moved on by then, that version stays unpublished: raise the version once more.
 
 The workflow publishes only if every commit since the last release passed the gate and `unit-tests`, main's protection is still on, the
 APK has the release key, name and version, and its engines are byte for byte the ones tested on the phone.
@@ -86,6 +88,10 @@ APK has the release key, name and version, and its engines are byte for byte the
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
 - agy needs its sign-in data in the container's memory and `www.googleapis.com`, which serves other Google services too. Its
   tools can reach neither, an answer with a piece of that data is thrown away, and it reviews only the maintainer's own work.
+- Withdrawing an approval, a label or a record takes the gate a minute to notice. To stop a merge at once, make it a draft.
+- An app-only change repeats no comparison with the official build. Its engines are built from the same files as the compared
+  ones and tested on the phone, but not shown to be the same bytes.
+- A change to `evidence.py` doesn't repeat the comparisons made with its older version. Its reviews have to notice if it should.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
 - The phone test builds the engines and shows which files ran, but a build reuses what its tools consider unchanged, and
   the release's own app code isn't compared with a rebuild.

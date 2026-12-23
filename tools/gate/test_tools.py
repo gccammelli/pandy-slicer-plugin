@@ -3,6 +3,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -166,7 +167,7 @@ class ConfinedTest(unittest.TestCase):
     SECRET = "s3cr3t-Value_0123456789abcdef"
     GOOD = json.dumps({"status": "SUCCESS", "response": "fine"})
 
-    def ask(self, stdout=GOOD, code=0, left=(50, 50), ready=True, sign_in=None, error=None):
+    def ask(self, stdout=GOOD, code=0, left=(2, 50), model="gemini-x", ready=True, sign_in=None, error=None):
         """confined.ask() with sudo, docker and agy replaced. Returns the answer and the commands."""
         commands = []
 
@@ -188,7 +189,7 @@ class ConfinedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), quota_left=lambda _: left), \
                 mock.patch.multiple(confined.subprocess, run=run, Popen=Proxy), mock.patch.object(confined.time, "sleep"):
             Path(tmp, "token").write_text(sign_in or json.dumps({"token": {"access_token": self.SECRET}}))
-            return confined.ask("m", "p", Path("/copy")), commands
+            return confined.ask(model, "p", Path("/copy")), commands
 
     def test_the_container_is_locked(self):
         said, (proxy, inside, removed) = self.ask()
@@ -205,7 +206,7 @@ class ConfinedTest(unittest.TestCase):
         self.assertEqual(1, confined.AGENT.count("\n  - "), "reading is its only tool")
 
     def test_any_failure_is_no_review(self):
-        for change in ({"ready": False}, {"code": 1}, {"left": (confined.KEEP, 100)}, {"left": (100, confined.ENOUGH - 1)}, {"stdout": "no json"}, {"stdout": "{}"}, {"sign_in": "{}"}, {"error": OSError()},
+        for change in ({"ready": False}, {"code": 1}, {"left": (1, 100)}, {"left": (19, 100), "model": "claude-x"}, {"left": (100, 49)}, {"stdout": "no json"}, {"stdout": "{}"}, {"sign_in": "{}"}, {"error": OSError()},
                        {"error": subprocess.TimeoutExpired("x", 1)}, {"stdout": json.dumps({"status": "ERROR", "response": "x"})},
                        {"stdout": json.dumps({"status": "SUCCESS", "response": f"it is {self.SECRET[5:20]}"})}):
             with self.subTest(change), self.assertRaises(confined.NoReview):
@@ -243,6 +244,39 @@ class ConfinedTest(unittest.TestCase):
                 mock.patch.object(evidence, "ask") as asked, self.assertRaises(SystemExit):
             evidence.review(mock.Mock(number=1, model=["agy/m"], answers=None))
         asked.assert_not_called()
+
+
+class PathTest(unittest.TestCase):
+    def test_the_build_is_not_told_the_signing_key(self):
+        def gradle(command, env, **_):
+            seen.append((command[0], [k for k in env if "KEYSTORE" in k]))
+            raise subprocess.CalledProcessError(1, command)
+
+        seen = []
+        with mock.patch.dict("os.environ", PANDY_KEYSTORE="k", PANDY_KEYSTORE_PASSWORD="p"), mock.patch.object(gate, "git", side_effect=lambda *a: b"" if a[0] == "status" else b"c"), \
+                mock.patch.object(release, "version_of", return_value=(1, "0.1")), mock.patch.object(release.subprocess, "run", side_effect=gradle), self.assertRaises(subprocess.CalledProcessError):
+            release.draft(mock.Mock())
+        self.assertEqual([("./gradlew", [])], seen)
+
+    def test_a_record_is_about_the_commit_that_was_allowed(self):
+        with mock.patch.object(gate, "app_digest", side_effect=lambda head: f"app of {head}"), mock.patch.object(evidence, "clean_head", side_effect=["a", "b", "b"]), mock.patch.object(subprocess, "run") as sent:
+            record = evidence.new_record("phone", {"head": {"sha": "a"}})
+            self.assertEqual(("a", "app of a"), (record["commit"], record["app"]))
+            with self.assertRaises(SystemExit):
+                evidence.post(1, record, "switched meanwhile")
+            sent.assert_not_called()
+            with self.assertRaises(SystemExit):
+                evidence.new_record("phone", {"head": {"sha": "a"}})
+
+    def test_relative_paths_are_from_where_the_command_was_given(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as here, tempfile.TemporaryDirectory() as checkout, contextlib.chdir(here), mock.patch.dict("os.environ", PANDY_KEYSTORE="k"), \
+                mock.patch.multiple(evidence, ROOT=Path(checkout), review=lambda args: seen.append(args.answers)), \
+                mock.patch.multiple(release, ROOT=Path(checkout), draft=lambda args: seen.extend((args.notes, os.environ["PANDY_KEYSTORE"]))):
+            for tool, command in ((evidence, ("review", "1", "--answers", "a")), (release, ("draft", "--notes", "n"))):
+                with mock.patch.object(sys, "argv", ["x", *command]), contextlib.chdir(here):
+                    tool.main()
+            self.assertEqual([str(Path(here).resolve() / name) for name in "ank"], seen)
 
 
 class BuildTest(unittest.TestCase):
@@ -417,6 +451,26 @@ class ApkTest(unittest.TestCase):
             self.assertEqual(["4", "3"], release.earlier_evidence("v1", "new"))
             self.assertEqual([], release.earlier_evidence("v1", "newer"))
 
+    def test_only_the_checked_apk_is_published(self):
+        good = {"draft": False, "html_url": "u", "assets": [{"name": release.ASSET, "digest": "sha256:s"}]}
+        other = good | {"assets": [{"name": release.ASSET, "digest": "sha256:t"}]}
+        wrong = (other, good | {"assets": []}, good | {"assets": [{"name": release.ASSET}]}, good | {"assets": good["assets"] * 2}, good | {"assets": [{"name": "x.apk", "digest": "sha256:s"}]})
+        for before, after, sent in ((good, good, ["draft=false"]), *((w, good, []) for w in wrong), *((good, w, ["draft=false", "draft=true"]) for w in (*wrong, good | {"draft": True}))):
+            changes = []
+
+            def api(_, *args):
+                if args:
+                    changes.append(args[3])
+                return after if args else before
+
+            with self.subTest(before=before, after=after), mock.patch.object(gate, "api", side_effect=api):
+                if before == after:
+                    self.assertEqual("u", release.undraft("r", "c", "v1", "s"))
+                else:
+                    with self.assertRaises(gate.Refused):
+                        release.undraft("r", "c", "v1", "s")
+                self.assertEqual(sent, changes)
+
     def test_missing_protection_is_noticed(self):
         checks = [{"context": c, "integration_id": release.ACTIONS_APP} for c in ("merge-gate", "unit-tests")]
         rules = [{"type": "pull_request", "parameters": {"required_review_thread_resolution": True}}, {"type": "required_status_checks", "parameters": {"required_status_checks": checks, "strict_required_status_checks_policy": True}}]
@@ -457,13 +511,16 @@ class GuardTest(unittest.TestCase):
                         "cd pandy-slicer-plugin && git push origin +v0.1.6", "cd pandy-slicer-plugin && git push origin 'v0.1.6'",
                         "cd pandy-slicer-plugin && git push origin v0.1.6", "cd ~/projects/pandy-slicer-plugin && gh pr edit 4 --add-label maintainer-approved",
                         f"gh pr edit 4 -R {self.REPO} --body 'Fixes a crash; adds a test' --add-label maintainer-approved-1a2b3c4d",
+                        f"gh api repos/{self.REPO}/pulls/7/reviews --input review.json", f"gh api -X POST repos/{self.REPO}/issues/4/labels --input x", f"gh api -X PATCH repos/{self.REPO}/issues/4 --input x", f"gh release create v0.1.6 --draft -R {self.REPO}",
+                        f"gh api graphql -f query='mutation {{ addPullRequestReview(input: {{event: APPROVE}}) }}' # {self.REPO}", f"gh pr create --label maintainer-approved-1a -R {self.REPO}",
+                        f"gh release edit v0.1.6 --draft=false -R {self.REPO} --notes 'Use --draft for previews'", f'gh release create v0.1.6 -R {self.REPO} --notes "Use --draft for previews"',
                         f'gh pr merge 5 -R {self.REPO} --body "one\ntwo \\"three\\"; four" --admin', f"bash -c 'cd /tmp; gh pr merge 5 --admin -R {self.REPO}'"):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
 
     def test_a_checkout_is_known_by_its_origin(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, repo in (("ours", self.REPO), ("other", "gccammelli/pandy")):
+            for name, repo in (("ours", self.REPO), ("our own", self.REPO), ("other", "gccammelli/pandy"), ("other one", "gccammelli/pandy")):
                 subprocess.run(["git", "init", "-q", f"{tmp}/{name}"], check=True)
                 subprocess.run(["git", "-C", f"{tmp}/{name}", "remote", "add", "origin", f"https://github.com/{repo}.git"], check=True)
             for push in ("git push origin v0.1.6", "git -c credential.helper= push -q origin HEAD:main v0.1.6", "git push origin HEAD:refs/tags/v0.1.6",
@@ -474,13 +531,20 @@ class GuardTest(unittest.TestCase):
                     self.assertTrue(self.blocked(f"cd {tmp}/ours && {push}"))
                     self.assertFalse(self.blocked(f"cd ../other && {push}", f"{tmp}/ours"))
             self.assertTrue(self.blocked(f"git -C {tmp}/ours push origin v0.1.6"))
+            for ours, other in ((f"'{tmp}/our own'", f"'{tmp}/other one'"), (f'"{tmp}/our own"', f'"{tmp}/other one"'), (f"{tmp}/our\\ own", f"{tmp}/other\\ one"), (f"{tmp}/'our own'", f"{tmp}/'other one'")):
+                with self.subTest(ours):
+                    self.assertTrue(self.blocked(f"cd {ours} && gh pr review 5 --approve"))
+                    self.assertTrue(self.blocked(f"git -C {ours} push origin v0.1.6"))
+                    self.assertFalse(self.blocked(f"cd {other} && gh pr review 5 --approve", f"{tmp}/ours"))
+                    self.assertFalse(self.blocked(f"git -C {other} push origin v0.1.6", f"{tmp}/ours"))
             self.assertFalse(self.blocked("git push origin ci/merge-gate", f"{tmp}/ours"))
 
     def test_ordinary_work_is_not(self):
         for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",
-                        f"gh release create v0.1.6 a.apk --draft --repo {self.REPO}", f"gh release view v0.1.5 --repo {self.REPO}",
-                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release create v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/releases/latest",
-                        f"gh pr edit 4 --remove-label maintainer-approved -R {self.REPO}", f"gh api -X DELETE repos/{self.REPO}/issues/4/labels/maintainer-approved", "ls"):
+                        f"gh release view v0.1.5 --repo {self.REPO}",
+                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release edit v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/issues/4/comments --input x", f"gh api repos/{self.REPO}/releases/latest",
+                        f"gh pr edit 4 --remove-label maintainer-approved -R {self.REPO}", f"gh pr list --label maintainer-approved-1a -R {self.REPO}",
+                        f"gh api repos/{self.REPO}/issues/4/labels --jq '.[] | select(.name | startswith(\"maintainer-approved\"))'", f"gh api repos/{self.REPO}/pulls/7/reviews", f"gh api -X DELETE repos/{self.REPO}/issues/4/labels/maintainer-approved", "ls"):
             with self.subTest(command):
                 self.assertFalse(self.blocked(command))
 

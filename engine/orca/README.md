@@ -123,8 +123,9 @@ cleanup must not traverse installed resources. Complete resolved settings and
 user overrides are retained.
 
 The service selects `engine_id=orca`; see `docs/plugin-protocol.md`. Orca jobs
-must carry their `resource_version`, use editor mode, and pass both `--strict`
-and a structured-warning check. The Bambu server adapter is not enabled for
+must carry their `resource_version`, use editor mode, and pass a
+structured-warning check: a replaced config value refuses the slice, while
+warnings about the model are returned with it. The Bambu server adapter is not enabled for
 Orca. No request silently switches engines.
 
 ## Validation

@@ -55,7 +55,7 @@ valid until the files they cover change.
 2. On the machine with the signing key: `PANDY_KEYSTORE=… PANDY_KEYSTORE_PASSWORD=… python3 tools/gate/release.py draft --notes FILE`
 3. `gh workflow run release.yml -f version=X.Y.Z`
 
-The workflow publishes only if every commit since the last release passed the gate, main's protection is still on, the
+The workflow publishes only if every commit since the last release passed the gate and `unit-tests`, main's protection is still on, the
 APK has the release key, name and version, and its engines are byte for byte the ones tested on the phone.
 
 ## GitHub settings this depends on

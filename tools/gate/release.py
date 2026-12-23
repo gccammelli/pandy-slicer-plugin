@@ -25,6 +25,7 @@ PACKAGE = "io.github.gccammelli.pandy.slicer"
 CERTIFICATE = "389504096b87bb5b901d89e9afd3fc7d8668a75f16e90f2027f2618c820ed38c"  # every release so far; phones refuse another
 ASSET = "pandy-slicer-plugin.apk"
 ACTIONS_APP = 15368
+TESTS = "unit-tests"
 GITHUB_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"  # api.github.com/meta
 
 
@@ -68,11 +69,20 @@ def protection_problems(rules: list) -> list:
     """main's own protection, as GitHub reports it."""
     checks = {(c["context"], c.get("integration_id")) for r in rules if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
     strict = any(r["type"] == "required_status_checks" and r["parameters"]["strict_required_status_checks_policy"] for r in rules)
-    missing = {(gate.STATUS, ACTIONS_APP), ("unit-tests", ACTIONS_APP)} - checks
+    missing = {(gate.STATUS, ACTIONS_APP), (TESTS, ACTIONS_APP)} - checks
     problems = [f"main no longer requires {name}" for name, _ in sorted(missing)]
     if not any(r["type"] == "pull_request" and r["parameters"].get("required_review_thread_resolution") for r in rules):
         problems.append("main no longer requires review threads to be resolved")
     return problems + ([] if strict and any(r["type"] == "pull_request" for r in rules) else ["main accepts changes that skipped the gate"])
+
+
+def not_passed(statuses: list, checks: list) -> list:
+    """Which required checks a merged commit lacks. Without a bypass GitHub would have refused it, but only the owner can see who has one."""
+    # Newest first. Only a workflow's token can post as github-actions[bot].
+    verdicts = [s["state"] for s in statuses if s["context"] == gate.STATUS and s["creator"]["login"] == "github-actions[bot]"]
+    tests = [c for c in checks if c["name"] == TESTS and c["app"]["id"] == ACTIONS_APP]
+    newest = max(tests, key=lambda c: c["started_at"] or "", default={"conclusion": None})
+    return [name for name, result in ((gate.STATUS, verdicts[0] if verdicts else None), (TESTS, newest["conclusion"])) if result != "success"]
 
 
 def merge_problems(commit: str, last: str) -> tuple:
@@ -92,10 +102,8 @@ def merge_problems(commit: str, last: str) -> tuple:
         gate.git("fetch", "-q", "origin", f"refs/pull/{number}/head")
         if gate.git("rev-parse", f"{sha}^{{tree}}") != gate.git("rev-parse", f"{head}^{{tree}}"):
             problems.append(f"what #{number} merged isn't what was tested")
-        # Newest first. Only a workflow's token can post as github-actions[bot].
-        verdicts = [s for s in gate.pages(f"repos/{REPO}/commits/{head}/statuses") if s["context"] == gate.STATUS and s["creator"]["login"] == "github-actions[bot]"]
-        if not verdicts or verdicts[0]["state"] != "success":
-            problems.append(f"#{number} merged without passing the gate")
+        problems += [f"#{number} merged without passing {name}" for name in
+                     not_passed(gate.pages(f"repos/{REPO}/commits/{head}/statuses"), gate.pages(f"repos/{REPO}/commits/{head}/check-runs", "check_runs"))]
     return problems, comments
 
 

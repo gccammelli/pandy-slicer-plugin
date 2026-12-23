@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # the release
+      checks: read
       issues: read
       pull-requests: read
       statuses: read

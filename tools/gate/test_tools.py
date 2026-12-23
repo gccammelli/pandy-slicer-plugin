@@ -277,6 +277,15 @@ class ApkTest(unittest.TestCase):
         for spoil in ([checks[0]], [checks[1]], [{**c, "integration_id": None} for c in checks]):
             self.assertTrue(release.protection_problems([rules[0], {**rules[1], "parameters": {**rules[1]["parameters"], "required_status_checks": spoil}}]))
 
+    def test_a_merge_that_skipped_a_check_is_noticed(self):
+        verdict = {"context": "merge-gate", "creator": {"login": "github-actions[bot]"}, "state": "success"}
+        tests = {"name": "unit-tests", "app": {"id": release.ACTIONS_APP}, "started_at": "1", "conclusion": "success"}
+        self.assertEqual([], release.not_passed([verdict, {**verdict, "state": "failure"}], [{**tests, "started_at": "0", "conclusion": "failure"}, tests]))
+        for spoiled in ([], [{**verdict, "state": "failure"}, verdict], [{**verdict, "creator": {"login": "someone"}}]):
+            self.assertEqual(["merge-gate"], release.not_passed(spoiled, [tests]))
+        for spoiled in ([], [tests, {**tests, "started_at": "2", "conclusion": "failure"}], [{**tests, "app": {"id": 1}}], [{**tests, "conclusion": None}]):
+            self.assertEqual(["unit-tests"], release.not_passed([verdict], spoiled))
+
 
 class GuardTest(unittest.TestCase):
     REPO = "gccammelli/pandy-slicer-plugin"

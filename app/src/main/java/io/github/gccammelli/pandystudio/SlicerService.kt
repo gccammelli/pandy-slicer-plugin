@@ -128,7 +128,7 @@ class SlicerService : Service() {
                 val sliced = run.output ?: error("No sliced file was produced.")
                 require(sliced.length() in 1..PhoneProtocol.MAX_MODEL.toLong()) { "Sliced file is too large." }
                 val bytes = sliced.readBytes()
-                val result = if (request != null) PhoneResults.create(request, original, bytes) else {
+                val result = if (request != null) PhoneResults.create(request, original, bytes, run.warnings) else {
                     val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }

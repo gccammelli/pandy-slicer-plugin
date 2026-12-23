@@ -74,7 +74,7 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
     /** Runs a prepared server-style job in a fresh directory without mutating engine resources. */
     suspend fun sliceServer(job: ServerJob, onLog: (String) -> Unit = {}): EngineRun {
         require(kind.supportsServer) { "${kind.displayName} does not support server mode." }
-        return run(job.files, job.arguments, "sliced.gcode.3mf", onLog)
+        return run(job.files, job.arguments + SliceWarnings.arguments(kind), "sliced.gcode.3mf", onLog)
     }
 
     private suspend fun run(files: Map<String, ByteArray>, arguments: List<String>, output: String, onLog: (String) -> Unit): EngineRun = withContext(Dispatchers.IO) {

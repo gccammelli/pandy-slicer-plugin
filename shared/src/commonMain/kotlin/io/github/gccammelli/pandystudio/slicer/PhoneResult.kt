@@ -8,7 +8,8 @@ data class PhoneResult(val file: ByteArray, val metadata: String)
 
 /** Rejects incomplete, unsafe, or unconfirmed output before it leaves Studio. */
 object PhoneResults {
-    fun create(request: PhoneRequest, original: ByteArray, sliced: ByteArray): PhoneResult {
+    /** [warnings]: what the slicer warned about the plate, or null when that isn't known (the reply then leaves it out). */
+    fun create(request: PhoneRequest, original: ByteArray, sliced: ByteArray, warnings: List<String>? = null): PhoneResult {
         val entries = Zip.read(sliced).toMutableMap()
         val plates = entries.keys.mapNotNull { Regex("Metadata/plate_(\\d+)\\.gcode").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
         require(plates.size == 1) { "The sliced file must contain exactly one plate." }
@@ -46,6 +47,7 @@ object PhoneResults {
             put("version", 1); put("source_plate", request.plate); put("printer", request.printer); put("bed_type", request.bed)
             put("project_preserved", true); put("output_plate", outputPlate); put("filaments", JsonArray(filaments))
             put("applied_settings", JsonObject(request.settings.mapValues { JsonPrimitive(it.value) }))
+            warnings?.let { put("warnings", JsonArray(it.map(::JsonPrimitive))) }
         }
         return PhoneResult(output, result.toString())
     }

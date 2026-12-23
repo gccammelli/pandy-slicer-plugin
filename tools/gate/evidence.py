@@ -159,7 +159,8 @@ def ask(model: str, prompt: str, diff: bytes, transcript: Path):
         copy, patch = Path(tmp, "checkout").resolve(), Path(tmp, "checkout/change.diff").resolve()
         copy_for_review(copy)
         patch.write_bytes(diff)
-        env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps(REVIEWER), OPENCODE_DISABLE_PROJECT_CONFIG="1", PWD=str(copy))
+        # Neither the change's instructions nor this user's own.
+        env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps(REVIEWER), OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_CLAUDE_CODE="1", PWD=str(copy))
         try:
             with transcript.open("w") as f:
                 code = run(OPENCODE, "run", "--standalone", "-m", model, prompt, "-f", patch, cwd=copy, env=env, stdin=subprocess.DEVNULL,

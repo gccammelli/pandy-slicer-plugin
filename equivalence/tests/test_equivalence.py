@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import matrix
+import run
 import geometry
 import yellow_diagnostics
 from pandy_equiv import cases, models, profiles, runners, safety, verify_settings
@@ -159,9 +160,40 @@ class EquivalenceTests(unittest.TestCase):
             # Filament 2's High Flow row missing from every list: consistent with itself, but not what was asked for.
             good.update(filament_self_index=['1', '1', '2'], filament_extruder_variant=[*names, names[0]])
             self.assertTrue(errors(['21', '29', '25']))
-        # One value per filament, or a layout it does not recognise: compared at the filament's own index, as before.
-        self.assertEqual([(['25', '40'], 1)], verify_settings._filament_values({key: ['21', '25']}, filament, key, 1))
-        self.assertEqual([(['25', '40'], 2)], verify_settings._filament_values(actual, filament, key, 2))
+            # Lists that don't name exactly the variants asked for, though every first value is right.
+            right = ['21', '29', '25', '40']
+            for owners, variants, values in ((['1', '1', '2', '2'], [names[0]] * 2 + names, right),       # doubled
+                                             (['1', '1', '2', '2'], [names[0], 'Other', *names], right),  # unknown
+                                             (['1', '1', '2'], names * 2, right),                         # lengths differ
+                                             ([], [], ['21', '25'])):                                     # no lists
+                good.update(filament_self_index=owners, filament_extruder_variant=variants)
+                self.assertTrue(any(e.startswith(key + ': ') for e in errors(values)), (owners, variants))
+        # One value per filament: compared at the filament's own index.
+        single = {'filament_extruder_variant': names, key: ['25']}
+        self.assertEqual([(['25'], 1)], verify_settings._filament_values({key: ['21', '25']}, single, key, 1))
+
+    def test_a_stable_case_only_passes_on_the_first_output(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}), patch.object(run, 'STABLE', None), \
+                tempfile.TemporaryDirectory() as tmp:
+            stable, other = cases.smoke_stable()[0], cases.smoke()[0]
+            for case, status, want in ((stable, 'pass', 'pass'), (stable, 'pass-matches-reference-variant', 'FAIL'),
+                                       (stable, 'pass-both-refused', 'FAIL'), (stable, 'FAIL', 'FAIL'),
+                                       (other, 'pass-matches-reference-variant', 'pass-matches-reference-variant'),
+                                       (other, 'pass-both-refused', 'pass-both-refused')):
+                output = Path(tmp) / 'candidate' / case['id']; output.mkdir(parents=True, exist_ok=True)
+                with patch.object(run, 'judge', return_value={'id': case['id'], 'status': status}):
+                    self.assertEqual(want, run.check_case(case, None, None, Path(tmp))['status'], (case['note'], status))
+                self.assertEqual(want == 'FAIL', output.exists())  # a failing output is kept
+
+    def test_a_suite_has_every_case_once(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            both = next(c['id'] for c in cases.smoke_stable() if c['note'].startswith('X1 Carbon'))
+            self.assertEqual(2, len(run.named(f'case:{both}')))  # smoke-stable's, and the sweep's of the same setting
+            self.assertEqual([both], [c['id'] for c in run.suite(f'case:{both}')])
+            for name in ('smoke', 'smoke-stable', 'sweep'):
+                ids = [c['id'] for c in run.suite(name)]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual(list(dict.fromkeys(c['id'] for c in run.named(name))), ids)
 
     def test_unknown_failure_and_bad_settings_cannot_pass_matrix(self):
         with tempfile.TemporaryDirectory() as tmp:

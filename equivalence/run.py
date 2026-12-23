@@ -4,7 +4,8 @@ candidate (the Pandy Studio engine), then requires byte-identical G-code.
 
   run.py profiles                                  refresh profiles.json from the reference's resources
   run.py check --suite smoke --candidate x86_64   [--package build/x86_64/package] [--jobs 6]
-  run.py check --suite smoke-stable --candidate x86_64   every case must pass byte for byte, each time
+  run.py check --suite smoke-stable --candidate x86_64   every case must pass byte for byte, each time: no other
+                                                         output of the reference counts, nor a refusal by both
   run.py check --suite sweep --candidate device:SERIAL --package build/aarch64/package
   run.py check --suite random:SEED:COUNT --candidate aarch64
 
@@ -31,6 +32,11 @@ BUILD = HERE.parent / "build" / "equiv"
 
 
 def suite(name: str):
+    """The cases of a suite, each once: two of one id would work in the same folders at the same time."""
+    return list({c["id"]: c for c in reversed(named(name))}.values())[::-1]
+
+
+def named(name: str):
     if name == "smoke":
         return cases.smoke()
     if name == "smoke-stable":
@@ -106,7 +112,28 @@ def plate_hashes(path: Path) -> tuple:
 REF_RUNS = 1
 
 
+def is_stable(case) -> bool:
+    """Whether the official build repeats [case] exactly, in whichever suite it is: a case of smoke-stable."""
+    global STABLE
+    if STABLE is None:
+        STABLE = {c["id"] for c in cases.smoke_stable()}
+    return case["id"] in STABLE
+
+
+STABLE = None
+
+
 def check_case(case, ref, cand, run_dir):
+    row = judge(case, ref, cand, run_dir)
+    if row["status"] not in ("pass", "FAIL") and is_stable(case):
+        row["why"] = f"{row['status']}: a case of smoke-stable must give the reference's first output"
+        row["status"] = "FAIL"
+    if row["status"] != "FAIL":
+        shutil.rmtree(run_dir / "candidate" / case["id"], ignore_errors=True)  # keep only failing candidate outputs
+    return row
+
+
+def judge(case, ref, cand, run_dir):
     inputs = run_dir / "inputs" / case["id"]
     args = cases.materialise(case, inputs)
     rdir, ro = reference_run(ref, case, inputs, args)
@@ -140,8 +167,6 @@ def check_case(case, ref, cand, run_dir):
         row["status"] = "pass-both-refused" if same else "FAIL"
     else:
         row["status"] = "FAIL"
-    if row["status"] != "FAIL":
-        shutil.rmtree(cdir, ignore_errors=True)  # keep only failing candidate outputs
     return row
 
 

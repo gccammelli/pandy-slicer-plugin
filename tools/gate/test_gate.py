@@ -194,6 +194,9 @@ class RequirementsTest(unittest.TestCase):
         need = self.need({"docs/x.txt": "2", "tools/gate/new.py": "x"})
         self.assertEqual((True, [], []), (need["reviews"], need["phone"], need["parity"]))
 
+    def test_a_new_catalog_needs_the_phone_to_confirm_it(self):
+        self.assertEqual(["bambu", "orca"], self.need({gate.CATALOG: '{"bambu": ["x"], "orca": ["x"]}'})["phone"])
+
     def test_unknown_files_count_as_app(self):
         self.assertEqual(["bambu", "orca"], self.need({"something.new": "x"})["phone"])
 

@@ -25,7 +25,8 @@ RULES = (
     (lambda c: re.search(PUSH + r".*[\s:+](refs/tags/)?v\d", c) or re.search(PUSH + r".*--(follow-)?tags", c), "pushing a release tag"),
     (lambda c: re.search(r"gh\s+pr\s+review\b.*\s(--approve|-a)\b", c) or re.search(r"gh\s+api\b.*/reviews\b", c) and re.search(r"\bAPPROVE\b", c),
      "giving the maintainer's approval"),
-    (lambda c: "maintainer-approved" in c and re.search(r"gh\s+(pr|issue|api)\b", c), "giving the maintainer's approval"),
+    (lambda c: "maintainer-approved" in c and re.search(r"gh\s+(pr|issue|api)\b", c) and
+     ("--add-label" in c or not re.search(r"--remove-label|(-X|--method)[ =]?DELETE\b", c)), "giving the maintainer's approval"),
 )
 
 

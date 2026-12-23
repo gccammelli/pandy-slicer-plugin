@@ -272,7 +272,8 @@ class GuardTest(unittest.TestCase):
                         f"gh workflow disable merge-gate.yml --repo {self.REPO}", f"gh release create v0.1.6 a.apk --repo {self.REPO}",
                         f"gh release edit v0.1.6 --draft=false -R {self.REPO}", f"gh pr merge 5 --admin --squash -R {self.REPO}",
                         f"gh api repos/{self.REPO}/releases -ftag_name=v0.1.6", f"gh pr review 7 --approve -R {self.REPO}",
-                        f"gh api repos/{self.REPO}/pulls/7/reviews -f event=APPROVE",
+                        f"gh api repos/{self.REPO}/pulls/7/reviews -f event=APPROVE", f"gh api repos/{self.REPO}/issues/4/labels -f labels[]=maintainer-approved",
+                        f"gh pr edit 4 --remove-label x --add-label maintainer-approved -R {self.REPO}",
                         f"gh release edit v0.1.6 --draft=False -R {self.REPO}", f"gh release create v0.1.6 --draft=0 -R {self.REPO}",
                         f"gh api -X PATCH repos/{self.REPO}/releases/1 -F draft=false", f"gh api repos/{self.REPO}/git/refs -f ref=refs/tags/v0.1.6",
                         "cd pandy-slicer-plugin && git push origin +v0.1.6", "cd pandy-slicer-plugin && git push origin 'v0.1.6'",
@@ -298,7 +299,8 @@ class GuardTest(unittest.TestCase):
     def test_ordinary_work_is_not(self):
         for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",
                         f"gh release create v0.1.6 a.apk --draft --repo {self.REPO}", f"gh release view v0.1.5 --repo {self.REPO}",
-                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release create v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/releases/latest", "ls"):
+                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", f"gh release create v0.1.6 --draft=true -R {self.REPO}", f"gh api repos/{self.REPO}/releases/latest",
+                        f"gh pr edit 4 --remove-label maintainer-approved -R {self.REPO}", f"gh api -X DELETE repos/{self.REPO}/issues/4/labels/maintainer-approved", "ls"):
             with self.subTest(command):
                 self.assertFalse(self.blocked(command))
 

@@ -22,10 +22,41 @@ permissions:
   contents: read
 
 jobs:
-  evaluate:
+  find:
     if: >-
       (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
       (github.event_name != 'check_run' || github.event.check_run.app.slug == 'coderabbitai')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.find.outputs.numbers }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
+          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NUMBER" ]; then
+            [[ "$NUMBER" =~ ^[0-9]+$ ]]
+            echo "numbers=[$NUMBER]" >> "$GITHUB_OUTPUT"
+          else
+            echo "numbers=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "[.[] | select(.head.sha == \"$SHA\") | .number]")" >> "$GITHUB_OUTPUT"
+          fi
+
+  evaluate:
+    needs: find
+    if: needs.find.outputs.numbers != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.find.outputs.numbers) }}
+    # One at a time for each pull request, whatever started it, so that an older verdict can't replace a newer one.
+    concurrency:
+      group: merge-gate-${{ matrix.number }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -34,8 +65,6 @@ jobs:
       issues: read
       pull-requests: read
       statuses: write # the verdict
-    concurrency:
-      group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.check_run.head_sha || github.event.workflow_run.head_sha || inputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,11 +75,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GATE_POST: "1"
           GATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
-          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          if [ -z "$NUMBER" ]; then
-            NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$SHA\") | .number")
-          fi
-          for n in $NUMBER; do python3 -I tools/gate/gate.py "$n"; done
+        run: python3 -I tools/gate/gate.py ${{ matrix.number }}

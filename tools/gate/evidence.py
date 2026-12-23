@@ -227,6 +227,14 @@ def build(engine: str, arch: str):
     stamp.write_text(inputs)
 
 
+def build_test_app():
+    for engine in gate.ENGINES:
+        build(engine, "aarch64")
+    must("engine/package-android.sh")
+    must(sys.executable, "engine/orca/package.py")
+    must("./gradlew", "-q", "-Ppandy.testbed", ":app:assembleDebug")
+
+
 # ---- both engines on the phone
 
 def generator(threemf: Path) -> str:
@@ -244,16 +252,12 @@ def generator(threemf: Path) -> str:
 def phone(args):
     checkout_of(args.number)
     tested = new_record("phone")  # now: post() refuses if the checkout has moved on by the end
-    for engine in gate.ENGINES:
-        build(engine, "aarch64")
-    must("engine/package-android.sh")
-    must(sys.executable, "engine/orca/package.py")
+    build_test_app()
     adb = ("adb", "-s", args.serial)
     # phone-smoke.py takes its plates, and Orca's expected G-code, from the official build's run of the same cases.
     cases = sorted({case for checks in gate.PHONE_CHECKS.values() for _, case in checks})
     must(sys.executable, "engine/orca/reference.py")
     must(*docker(ORCA_IMAGE, "python3", "engine/orca/smoke.py", "reference", *(a for case in cases for a in ("--case", case))))
-    must("./gradlew", "-q", "-Ppandy.testbed", ":app:assembleDebug")
     local = hashlib.sha256(TEST_APK.read_bytes()).hexdigest()
     must(*adb, "install", "-r", TEST_APK)
     path = subprocess.run([*adb, "shell", "pm", "path", TEST_PACKAGE], capture_output=True, text=True, check=True).stdout.split("package:")[-1].strip()
@@ -299,6 +303,8 @@ def orca_cases(image: str, runner: str) -> dict:
     report = ROOT / f"build/orca/{runner}-smoke.json"
     report.unlink(missing_ok=True)  # smoke.py merges into it, so an old pass would survive
     run(*docker(image, "python3", "engine/orca/smoke.py", runner, "--all"))
+    if not report.exists():
+        raise SystemExit(f"smoke.py {runner} didn't run. Nothing was posted.")
     return {n: "same" if e["ok"] and e.get("gcode_identical_except_timestamp") is True else
             "differs" if e["ok"] and e.get("gcode_identical_except_timestamp") is False else "failed" for n, e in json.loads(report.read_text()).items()}
 
@@ -452,7 +458,8 @@ def bambu_version() -> str:
 def catalog(args):
     if ROOT != HERE.parents[1]:
         raise SystemExit("The catalog is part of a change: build it with that change's own checkout and tools.")
-    must("./gradlew", "-q", "-Ppandy.testbed", ":app:assembleDebug")
+    clean_head()
+    build_test_app()
     (ROOT / gate.CATALOG).write_text(json.dumps(gate.apk_catalog(TEST_APK), indent=1) + "\n")
     print(f"Wrote {gate.CATALOG}. Anything missing from it since the last version needs the maintainer's approval.")
 

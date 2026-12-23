@@ -160,7 +160,7 @@ def requirements(base: str, head: str) -> dict:
             parity.update(ENGINES)
         elif path.startswith("equivalence/") and (path.endswith(".json") or path == "equivalence/run.py"):
             parity.add("bambu")
-    return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app else [], "parity": sorted(parity),
+    return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app or CATALOG in changed else [], "parity": sorted(parity),
             "removed": removed_names(base, head), "known": {e: known_differences(head, e, now[e]) for e in sorted(parity)},
             "catalog": {e: catalog_digest(names) for e, names in catalog(head).items()}}
 

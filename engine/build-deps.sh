@@ -21,9 +21,14 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$J
     [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
     if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi
     export CC=$ARCH-linux-gnu-gcc-13 CXX=$ARCH-linux-gnu-g++-13
-    cmake -S third_party/bambustudio/deps -B build/$ARCH/deps -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    # Configure from the build folder. Upstream asks git, from the current folder, whether this is a repository, and
+    # writes its patch commands to match; the patches themselves are applied below GIT_CEILING_DIRECTORIES, where there
+    # is none. From /repo a normal clone answers yes (a ceiling never hides the current folder) and a worktree no.
+    mkdir -p build/$ARCH/deps && cd build/$ARCH/deps
+    cmake -S /repo/third_party/bambustudio/deps -B /repo/build/$ARCH/deps -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DDESTDIR=/repo/build/$ARCH/deps/destdir -DDEP_DOWNLOAD_DIR=/repo/build/downloads \
       -DDEP_BUILD_WXWIDGETS=ON -DDEP_WX_GTK3=ON -DDEP_BUILD_GLFW=OFF -DDEP_BUILD_FFMPEG=OFF -DDEP_BUILD_LIBHARU=OFF -DDEP_BUILD_TIFF=OFF $TOOLCHAIN
+    cd /repo
     # Libraries the recipes take from the system (when found) have no dep_ target: build the ones that exist.
     have=\$(ninja -C build/$ARCH/deps -t targets all | cut -d: -f1)
     want=''; for t in $TARGETS; do echo \"\$have\" | grep -qx \$t && want=\"\$want \$t\"; done

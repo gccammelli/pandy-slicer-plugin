@@ -13,7 +13,7 @@ The `merge-gate` status compares the pull request with main and works out what i
 | Anything but a version bump | two reviews by different models with nothing left to fix, and a finished CodeRabbit review, all of the exact commit |
 | Anything that goes into the app | both engines sliced on a phone, in one build of exactly these app files |
 | An engine, its version, its build scripts or the code that compares it | the full comparison with the official build. Shared code: both engines |
-| Printers or settings disappear from `catalog.json` | the label `maintainer-approved` |
+| Printers or settings disappear from `catalog.json` | the maintainer's label `maintainer-approved-…`; the gate names it, and it is only good for that list |
 | Work from someone else's account or fork | the maintainer's approving review of the exact commit |
 
 A path the gate doesn't know counts as part of the app. A CodeRabbit check that is green because the review was skipped
@@ -65,8 +65,8 @@ APK has the release key, name and version, and its engines are byte for byte the
 - `v*` tags: only a deploy key creates them. Its private half is the secret `RELEASE_KEY` of the `release` environment,
   which only main's workflows may use. Nobody changes or deletes a tag.
 
-`guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding the
-`maintainer-approved` label, approving for the maintainer or going around the workflow.
+`guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding a
+`maintainer-approved-…` label, approving for the maintainer or going around the workflow.
 
 ## What this can't prove
 

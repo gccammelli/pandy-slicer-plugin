@@ -140,7 +140,7 @@ class JudgeTest(unittest.TestCase):
                 gate.records([{**comment({}, 5), "body": gate.MARKER + "\n" + body}])
 
     def test_outside_work_drafts_and_removals_need_approval(self):
-        label = [{"name": "maintainer-approved"}]
+        label = [{"name": gate.approval_label(["X1"])}]
         for change in ({"user": {"login": "someone"}}, {"head": {"sha": HEAD, "repo": {"full_name": "x/r"}}}, {"head": {"sha": HEAD, "repo": None}}):
             self.assertTrue(judge(pr={**PR, **change, "labels": label}))
             approval = {"user": {"login": gate.MAINTAINER}, "state": "APPROVED", "commit_id": HEAD}
@@ -152,6 +152,7 @@ class JudgeTest(unittest.TestCase):
         removed = {**NEED, "removed": ["X1"]}
         self.assertTrue(judge(need=removed))
         self.assertEqual([], judge(need=removed, pr={**PR, "labels": label}))
+        self.assertTrue(judge(need={**NEED, "removed": ["X1", "P1S"]}, pr={**PR, "labels": label}), "approved for less")
 
 
 class RequirementsTest(unittest.TestCase):

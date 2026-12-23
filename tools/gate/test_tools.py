@@ -115,15 +115,16 @@ class BuildTest(unittest.TestCase):
             out, ran = Path(tmp) / "build/orca/x86_64/engine", []
             out.mkdir(parents=True)
 
-            def built(inputs):
+            def built(inputs, version="1"):
                 (out / "build.ninja").touch()
                 with mock.patch.multiple(evidence, ROOT=Path(tmp), must=lambda *c: ran.append((*c, (out / "build.ninja").exists()))), \
-                        mock.patch.object(gate, "engine_digest", return_value=inputs):
+                        mock.patch.multiple(gate, engine_digest=lambda *_: inputs, engine_versions=lambda _: {"orca": version}):
                     evidence.build("orca", "x86_64")
                 return ran[-1]
 
             script = "engine/orca/build-engine.sh"
-            self.assertEqual([(script, "x86_64", False), (script, "x86_64", True), (script, "x86_64", False)], [built("a"), built("a"), built("b")])
+            for kept, args in ((False, "a"), (True, "a"), (False, "b"), (False, "b2"), (True, "b2")):
+                self.assertEqual((script, "x86_64", kept), built(*args))
 
     def test_a_failed_build_is_not_taken_for_a_good_one(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -295,7 +296,9 @@ class GuardTest(unittest.TestCase):
                         f"gh release edit v0.1.6 --draft=False -R {self.REPO}", f"gh release create v0.1.6 --draft=0 -R {self.REPO}",
                         f"gh api -X PATCH repos/{self.REPO}/releases/1 -F draft=false", f"gh api repos/{self.REPO}/git/refs -f ref=refs/tags/v0.1.6",
                         "cd pandy-slicer-plugin && git push origin +v0.1.6", "cd pandy-slicer-plugin && git push origin 'v0.1.6'",
-                        "cd pandy-slicer-plugin && git push origin v0.1.6", "cd ~/projects/pandy-slicer-plugin && gh pr edit 4 --add-label maintainer-approved"):
+                        "cd pandy-slicer-plugin && git push origin v0.1.6", "cd ~/projects/pandy-slicer-plugin && gh pr edit 4 --add-label maintainer-approved",
+                        f"gh pr edit 4 -R {self.REPO} --body 'Fixes a crash; adds a test' --add-label maintainer-approved-1a2b3c4d",
+                        f'gh pr merge 5 -R {self.REPO} --body "one\ntwo \\"three\\"; four" --admin', f"bash -c 'cd /tmp; gh pr merge 5 --admin -R {self.REPO}'"):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
 

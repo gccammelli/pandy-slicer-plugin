@@ -14,6 +14,8 @@ REPO = "pandy-slicer-plugin"
 WRITES = r"(-X|--method)[ =]?(?!GET\b)\w+|\s(-[fF]|--(field|raw-field|input)\b)"
 PUSH = r"\bgit(\s+(-[cC]\s+\S+|--?[\w-]+(=\S+)?))*\s+push\b"
 TRUE = r"--draft(=(true|t|1))?(\s|$)"  # gh reads any other value, in any case, as false or an error
+SEPARATOR = r"&&|\|\||;|\n"
+QUOTED = r"""\"(?:\\.|[^"\\])*"|'[^']*'"""
 RULES = (
     (lambda c: re.search(r"gh\s+api\b", c) and re.search(r"/(rulesets|branches/[^/\s]+/protection|actions/permissions)", c) and re.search(WRITES, c),
      "changing the repository's rules"),
@@ -41,8 +43,14 @@ def is_ours(folder: str) -> bool:
 def main() -> int:
     event = json.load(sys.stdin)
     command = (event.get("tool_input") or {}).get("command") or ""
-    folder = event.get("cwd") or os.getcwd()
-    for part in re.split(r"&&|\|\||;|\n", command.replace("\\\n", " ")):
+    command = command.replace("\\\n", " ")
+    # Split as if quotes meant nothing, for commands inside them, and as the shell does, for options after a quoted text.
+    unquoted = re.sub(QUOTED, lambda text: re.sub(SEPARATOR, " ", text[0]), command)
+    return max(check(text, event.get("cwd") or os.getcwd()) for text in {command, unquoted})
+
+
+def check(command: str, folder: str) -> int:
+    for part in re.split(SEPARATOR, command):
         if moved := re.match(r"\s*cd\s+(\S+)", part):
             folder = os.path.join(folder, os.path.expanduser(moved.group(1).strip("'\"")))
         elsewhere = re.search(r"\bgit\s+-C\s+(\S+)", part)

@@ -19,7 +19,7 @@ from fnmatch import fnmatch
 MAINTAINER = "gccammelli"
 MARKER = "<!-- pandy-evidence:v1 -->"
 STATUS = "merge-gate"
-APPROVED = "maintainer-approved"
+APPROVED = "maintainer-approved-"  # and what of: see approval_label()
 VERSION_FILE = "app/build.gradle.kts"
 ENGINE_KIND = "shared/src/commonMain/kotlin/io/github/gccammelli/pandystudio/slicer/EngineKind.kt"
 # Nothing here reaches the APK. Every path that isn't listed counts as part of the app.
@@ -132,6 +132,11 @@ def catalog_digest(names: list) -> str:
 def removed_names(base: str, head: str) -> list:
     before, after = catalog(base), catalog(head)
     return [f"{engine} {name}" for engine in before for name in sorted(set(before[engine]) - set(after.get(engine, [])))]
+
+
+def approval_label(removed: list) -> str:
+    """Names what may go, so that it says nothing about what a later push removes."""
+    return APPROVED + catalog_digest(removed)[:8]
 
 
 def known_differences(commit: str, engine: str, version: str) -> dict:
@@ -338,8 +343,8 @@ def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comment
         same = [r for r in found if r.get("engine_inputs") == engines[engine]]
         record = latest(same, "parity", "engine").get(engine)
         problems += parity_problems(record, engine, versions[engine], need["known"].get(engine, {})) + other_binary(phones.get(engine), record, engine)
-    if need["removed"] and APPROVED not in labels:
-        problems.append(f"it removes printers or settings and needs the maintainer's approval (label maintainer-approved): {', '.join(need['removed'][:5])}")
+    if need["removed"] and approval_label(need["removed"]) not in labels:
+        problems.append(f"it removes printers or settings, which needs the maintainer's label {approval_label(need['removed'])}: {', '.join(need['removed'])}")
     return problems
 
 

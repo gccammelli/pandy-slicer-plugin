@@ -222,7 +222,7 @@ def build(engine: str, arch: str):
     """Runs the engine's build scripts, so that no older engine is taken for this commit's: minutes if nothing changed."""
     upstream(engine)
     scripts, out = ("engine/orca", ROOT / "build/orca" / arch / "engine") if engine == "orca" else ("engine", ROOT / "build" / arch / "engine")
-    stamp, inputs = out / "gate-inputs", gate.engine_digest("HEAD", engine)
+    stamp, inputs = out / "gate-inputs", f"{gate.engine_versions('HEAD')[engine]} {gate.engine_digest('HEAD', engine)}"
     if not stamp.exists() or stamp.read_text() != inputs:
         # The scripts keep these when they find them, whatever changed since.
         for kept in (stamp, out / "build.ninja", out / "CMakeCache.txt", ROOT / "build/glibc/libpandy-x86libm.a"):

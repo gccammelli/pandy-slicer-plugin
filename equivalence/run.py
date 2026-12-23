@@ -4,6 +4,7 @@ candidate (the Pandy Studio engine), then requires byte-identical G-code.
 
   run.py profiles                                  refresh profiles.json from the reference's resources
   run.py check --suite smoke --candidate x86_64   [--package build/x86_64/package] [--jobs 6]
+  run.py check --suite smoke-stable --candidate x86_64   every case must pass byte for byte, each time
   run.py check --suite sweep --candidate device:SERIAL --package build/aarch64/package
   run.py check --suite random:SEED:COUNT --candidate aarch64
 
@@ -32,6 +33,8 @@ BUILD = HERE.parent / "build" / "equiv"
 def suite(name: str):
     if name == "smoke":
         return cases.smoke()
+    if name == "smoke-stable":
+        return cases.smoke_stable()
     if name == "sweep":
         return cases.sweep()
     if name == "benchy":
@@ -41,7 +44,7 @@ def suite(name: str):
         return cases.random_cases(int(seed), int(count))
     if name.startswith("case:"):
         wanted = set(name[5:].split(","))
-        return [c for c in cases.smoke() + cases.sweep() if c["id"] in wanted]
+        return [c for c in cases.smoke() + cases.smoke_stable() + cases.sweep() if c["id"] in wanted]
     raise SystemExit(f"unknown suite {name}")
 
 

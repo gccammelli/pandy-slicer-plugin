@@ -63,6 +63,19 @@ class EquivalenceTests(unittest.TestCase):
             self.assertGreater(len(paths[0]), 20)
             self.assertEqual(1, sum((pt == (10, 10)).all() for pt in paths[0]))
 
+    def test_smoke_stable_is_smoke_without_what_varies(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            smoke, stable = cases.smoke(), cases.smoke_stable()
+        plain = [c for c in smoke if 'fuzzy_skin' not in c['process_overrides']]
+        self.assertEqual(1, len(smoke) - len(plain))
+        self.assertEqual(len(plain), len(stable))
+        for before, after in zip(plain, stable):
+            self.assertEqual({**before['process_overrides'], 'detect_floating_vertical_shell': '0'}, after['process_overrides'])
+            for key in ('printer', 'process', 'filaments', 'objects', 'filament_overrides', 'args'):
+                self.assertEqual(before[key], after[key], key)
+        ids = [c['id'] for c in smoke + stable]
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_materialise_resolves_and_applies_overrides(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()):
             c = example(); c['id'] = cases.case_id(c)
@@ -143,6 +156,9 @@ class EquivalenceTests(unittest.TestCase):
                 self.assertEqual(1, len(errors(wrong)), n)
             self.assertTrue(errors(['25', '40', '21', '29']))  # the two filaments swapped
             self.assertTrue(errors(['21', '29']))  # filament 2 missing
+            # Filament 2's High Flow row missing from every list: consistent with itself, but not what was asked for.
+            good.update(filament_self_index=['1', '1', '2'], filament_extruder_variant=[*names, names[0]])
+            self.assertTrue(errors(['21', '29', '25']))
         # One value per filament, or a layout it does not recognise: compared at the filament's own index, as before.
         self.assertEqual([(['25', '40'], 1)], verify_settings._filament_values({key: ['21', '25']}, filament, key, 1))
         self.assertEqual([(['25', '40'], 2)], verify_settings._filament_values(actual, filament, key, 2))

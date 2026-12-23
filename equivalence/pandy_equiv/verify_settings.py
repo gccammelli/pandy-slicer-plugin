@@ -98,6 +98,6 @@ def _filament_values(actual, filament, key, i):
     if len(values) < 2 or len(values) != len(names) or not len(owners) == len(variants) == len(_values(actual.get(key, []))):
         return [(filament[key], i)]
     mine = [n for n, owner in enumerate(owners) if str(owner) == str(i + 1)]
-    if not mine or any(variants[n] not in names for n in mine):
+    if sorted(variants[n] for n in mine) != sorted(names):  # a variant missing, doubled or unknown
         return [(filament[key], i)]
     return [(values[names.index(variants[n])], n) for n in mine]

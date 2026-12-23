@@ -100,6 +100,15 @@ def smoke():
     return cases
 
 
+def smoke_stable():
+    """The smoke cases with floating-shell detection off, without fuzzy skin: the official build repeats these exactly
+    (README.md, "Determinism"), so a candidate must give the same bytes on the first try."""
+    keys = {v: k for k, (v, *_) in PRINTERS.items()}
+    return [make(keys[c["printer"]], c["objects"], {**c["process_overrides"], "detect_floating_vertical_shell": "0"},
+                 c["filament_overrides"], c["filaments"], c["process"], f"{c['note']}, floating shells off", c["args"])
+            for c in smoke() if "fuzzy_skin" not in c["process_overrides"]]
+
+
 def _values(key: str, default):
     """Interesting values of [key] given its schema and its default in the case's process or filament preset."""
     s = SCHEMA.get(key)

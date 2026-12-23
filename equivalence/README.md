@@ -78,6 +78,7 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 | Suite | Cases | What |
 |---|---|---|
 | `smoke` | 31 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two filaments, H2D two nozzles |
+| `smoke-stable` | 30 | the `smoke` cases without fuzzy skin, with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism) |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
 | `sweep` | 897 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |
@@ -97,8 +98,9 @@ input. The tests therefore:
 3. for those cases, accept a candidate output only if it equals one of the reference outputs seen (`--ref-runs N`
    collects N reference outputs per case).
 
-The engine runs Bambu Studio's code unchanged, so it inherits this variation rather than adding to it: a case the
-reference reproduces must be reproduced by the engine exactly.
+The engine runs Bambu Studio's code unchanged, so it inherits this variation rather than adding to it. A few official
+runs don't show all of it: two cases whose first 20 official runs all repeated each other gave an engine output that
+the official build produced only 4 times in 150 more.
 
 `distribution.py` makes the comparison directly: it slices one case N times with each and compares the sets of
 outputs. **Historical fallback-profile result, not evidence for the named presets:** the first result (A1 mini, feature plate, N = 20, x86-64 engine) was that the official build gave 11 distinct outputs,
@@ -111,6 +113,22 @@ Built without them (`engine/toolchains/aarch64-linux-gnu.cmake`), 19 of the phon
 an output of the official build, sharing 5 variants with it.
 
 ### What we know about the cause
+
+**The variation comes from floating-shell detection.** Measured on 02.09.02.65 with the x86-64 engine, 10 engine runs
+and 20 official runs of each smoke case:
+
+* With default settings 29 of the 30 cases other than fuzzy skin matched an official output at least once in 10 runs,
+  and the last one (five objects) in 11 of 40 more. Fuzzy skin is random and never matched, nor did the official build
+  match itself. An engine run matched one of the official runs less often than an official run matched another one: 74%
+  against 79% (p = 0.07). Which variant comes up depends on memory contents, so two builds needn't favour the same ones.
+* The runs that matched nothing, on either side, had the same temperatures, tool changes, start and end G-code and
+  settings. The paths of "Floating vertical shell" differed, and with them the order in which a layer's features and
+  objects are printed, speeds, fan and estimates.
+* With `detect_floating_vertical_shell` off, all 30 cases were byte-identical in 5 runs out of 5, and the official
+  build gave one output per case. That is the `smoke-stable` suite: use it to decide whether an engine is right.
+
+That detection reads memory it has already freed ([the investigation](../docs/equivalence/floating-shell-memory.md)); the
+code is unchanged in 02.09.02.65.
 
 Slicing is single-threaded when pinned to one CPU (the only other thread starts at exit), and the variation stays
 with the clock frozen, `getrandom` and `std::random_device` fixed, ASLR off, a fixed hostname and fixed file dates.

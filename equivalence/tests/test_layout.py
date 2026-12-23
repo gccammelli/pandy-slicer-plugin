@@ -30,6 +30,8 @@ void TabFilament::build()
 void Tab::other() {}
 '''
 
+OPTIONS = ['layer_height', 'wall_loops', 'seam_gap', 'filament_vendor', 'first_x_layer_fan_speed', 'additional_cooling_fan_speed', 'compatible_printers', 'not_in_the_tabs']
+
 
 def test_every_helper_is_read():
     assert build(SRC, "TabPrint") == [{"page": "Quality", "groups": [{"title": "Layer height", "options": ["layer_height", "wall_loops", "seam_gap"]}]}]
@@ -37,10 +39,11 @@ def test_every_helper_is_read():
         {"page": "Filament", "groups": [{"title": "Basic information", "options": ["filament_vendor"]}]},
         {"page": "Cooling", "groups": [{"title": "Auxiliary part cooling fan", "options": ["first_x_layer_fan_speed", "additional_cooling_fan_speed"]}]}]
     for tab in ("TabPrint", "TabFilament"):
-        check(SRC, tab, build(SRC, tab))
+        check(SRC, tab, build(SRC, tab), OPTIONS)
 
 
-def test_an_unknown_helper_is_an_error_not_a_lost_setting():
-    src = SRC.replace("append_nozzle_scaled_option", "append_some_new_line")
+@pytest.mark.parametrize("name", ["append_some_new_line", "build_some_line", "add"])
+def test_an_unknown_helper_is_an_error_not_a_lost_setting(name):
+    src = SRC.replace("append_nozzle_scaled_option", name)
     with pytest.raises(SystemExit, match="layer_height"):
-        check(src, "TabPrint", build(src, "TabPrint"))
+        check(src, "TabPrint", build(src, "TabPrint"), OPTIONS)

@@ -51,6 +51,9 @@ write files, run commands and go online, so `confined.py` runs it in a container
 network but a proxy to four Google hosts, no privileges, a read-only disk, and an agent that can only read the review copy. It
 never uses paid credits or the last 5% of the weekly quota. If any part of this fails, there is no review.
 
+A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge
+them doesn't count, so nobody can ask until the answer suits them.
+
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
 

@@ -288,9 +288,16 @@ def same_model(name) -> str:
     return str(name or "").split("/")[-1].removesuffix("-free")
 
 
+def failed_reviews(found: list, head: str, model: str) -> list:
+    return [r for r in found if r["kind"] == "review" and r["commit"] == head and same_model(r.get("model")) == model and r.get("passed") is not True]
+
+
 def review_problems(found: list, head: str) -> list:
     reviews = latest([{**r, "model": same_model(r.get("model"))} for r in found if r["commit"] == head], "review", "model")
     problems = [f"the review by {m} found problems that are still open" for m, r in sorted(reviews.items(), key=str) if r.get("passed") is not True]
+    # Asking again until the answer is a pass proves nothing: it must have judged its own earlier findings.
+    problems += [f"the review by {m} passed without judging its earlier findings on this commit" for m, r in sorted(reviews.items(), key=str)
+                 if r.get("passed") is True and not {f.get("transcript_sha256") for f in failed_reviews(found, head, m)} <= set(r.get("judged") or [])]
     passed = [m for m, r in reviews.items() if m and r.get("passed") is True and r.get("transcript_sha256")]
     if len(passed) < MIN_REVIEW_MODELS:
         problems.append(f"{len(passed)} of {MIN_REVIEW_MODELS} reviews by different models passed on this exact commit")

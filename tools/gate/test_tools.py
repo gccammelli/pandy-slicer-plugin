@@ -3,6 +3,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -89,8 +90,8 @@ class ReviewTest(unittest.TestCase):
 
         pr = {"user": {"login": gate.MAINTAINER}, "head": {"sha": "a", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
         models = (evidence.MODELS[0], evidence.OTHER_MODELS[0])
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, checkout_of=lambda _: pr, new_record=lambda *_, **__: {}, folder=lambda *_: Path(tmp)), \
-                mock.patch.object(gate, "git", return_value=b"x"):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, checkout_of=lambda _: pr, new_record=lambda *_, **__: {"commit": "a"}, folder=lambda *_: Path(tmp)), \
+                mock.patch.multiple(gate, git=lambda *_: b"x", pages=lambda *_: []):
             with mock.patch.object(evidence, "ask", side_effect=ask), self.assertRaises(SystemExit):
                 evidence.review(mock.Mock(number=1, model=models, answers=None))
             with mock.patch.multiple(evidence, copy_for_review=lambda copy: copy.mkdir(), run=opencode):
@@ -98,6 +99,33 @@ class ReviewTest(unittest.TestCase):
                     evidence.ask(model, "p", b"d", Path(tmp, "said.txt"))
         self.assertEqual([False, True], ["steps are used up" in asked[m] for m in models])
         self.assertEqual([False, True], ['"steps": 20' in asked[m] for m in models])
+
+    def test_a_reviewer_asked_again_judges_its_own_findings(self):
+        old = {"kind": "review", "commit": "a", "app": "x", "model": "zen/m-free", "passed": False, "transcript_sha256": "s1",
+               "findings": [{"file": "f.py", "problem": "loses data", "must_fix": True}, {"file": "g.py", "problem": "odd name", "must_fix": False}]}
+        comment = {"id": 1, "created_at": "1", "user": {"login": gate.MAINTAINER}, "body": f"{gate.MARKER}\n```json\n{json.dumps(old)}\n```"}
+        pr = {"user": {"login": gate.MAINTAINER}, "head": {"sha": "a", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
+
+        def ask(_, prompt, __, transcript):
+            asked.append(prompt)
+            transcript.write_text(re.search(r"VERDICT-\w+", prompt)[0] + ' {"findings": []}\n')
+            return 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "answers").write_text("it can't")
+            for model, commit, answers, judged in (("go/m", "a", None, None), ("go/m", "a", Path(tmp, "answers"), ["s1"]), ("go/m", "b", None, []), ("go/other", "a", None, [])):
+                asked, posted = [], []
+                with self.subTest(model, commit=commit, answers=answers), mock.patch.object(evidence, "ask", side_effect=ask), \
+                        mock.patch.multiple(evidence, checkout_of=lambda _: pr, new_record=lambda *_, **f: {"commit": commit, **f}, folder=lambda *_: Path(tmp), post=lambda _, r, *__: posted.append(r)), \
+                        mock.patch.multiple(gate, git=lambda *_: b"x", pages=lambda *_: [comment]):
+                    if judged is None:
+                        with self.assertRaises(SystemExit):
+                            evidence.review(mock.Mock(number=1, model=[model], answers=answers))
+                        self.assertEqual([], asked)
+                        continue
+                    evidence.review(mock.Mock(number=1, model=[model], answers=answers))
+                    self.assertEqual(judged, posted[0]["judged"])
+                    self.assertEqual((bool(judged), False), ("f.py: loses data" in asked[0], "odd name" in asked[0]))
 
     def test_a_free_model_without_a_verdict_is_asked_once_more(self):
         for model, first, asked in ((evidence.OTHER_MODELS[0], "still reading", 2), (evidence.OTHER_MODELS[0], 'VERDICT-n {"findings": []}', 1), (evidence.MODELS[0], "still reading", 1)):
@@ -211,7 +239,7 @@ class ConfinedTest(unittest.TestCase):
             self.assertEqual("broken", evidence.ask("agy/m", "p", b"d", Path(tmp, "said.txt")))
             ran["run"].assert_not_called()
         pr = {"user": {"login": "someone"}, "head": {"sha": "a", "repo": None}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
-        with mock.patch.object(evidence, "checkout_of", return_value=pr), mock.patch.object(gate, "git", return_value=b"x"), \
+        with mock.patch.object(evidence, "checkout_of", return_value=pr), mock.patch.multiple(gate, git=lambda *_: b"x", pages=lambda *_: []), \
                 mock.patch.object(evidence, "ask") as asked, self.assertRaises(SystemExit):
             evidence.review(mock.Mock(number=1, model=["agy/m"], answers=None))
         asked.assert_not_called()

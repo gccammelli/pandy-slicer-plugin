@@ -66,6 +66,10 @@ must_fix is true for anything that should be fixed before merging. With no findi
 HURRY = """Your number of steps is limited: work from the diff, read or search all the files you need together in one or two steps, and
 give the verdict within ten steps. Give it as well when you are told that your steps are used up or asked for a summary.
 """
+EARLIER = """You reviewed this same commit before and wanted these fixed. Nothing has changed since: repeat each one that is right.
+<earlier>
+{}
+</earlier>"""
 STEPS = {"agents": {"build": {"steps": 20}}}
 AGAIN = """Your steps are used up: no more reading. Reply now with only the VERDICT line asked for at the start, from what you have read.
 Name every defect for which you know a concrete way it fails."""
@@ -201,15 +205,19 @@ def review(args):
     omitted = gate.git("diff", "--name-only", base, "HEAD", "--", *GENERATED).decode().split()
     diff = gate.git("diff", base, "HEAD", "--", ".", *(f":(exclude){g}" for g in GENERATED))
     answers = Path(args.answers).read_text() if args.answers else ""
-    failed = []
+    before, failed = gate.records(gate.pages(f"repos/{REPO}/issues/{args.number}/comments")), []
     if any(m.startswith("agy/") for m in args.model or ()) and not gate.ours(pr):
         raise SystemExit("agy has its sign-in data within reach, so it reviews only the maintainer's own pull requests.")
     for model in args.model or MODELS:
         record = new_record("review", model=model, base=base, omitted=omitted)
         out, nonce = folder(record, "reviews"), secrets.token_hex(6)
-        prompt = PROMPT.format(hurry="" if model in MODELS else HURRY, omitted=", ".join(omitted) or "none", nonce=nonce, answers=(
+        earlier = gate.failed_reviews(before, record["commit"], gate.same_model(model))
+        if earlier and not answers:
+            raise SystemExit(f"{model} has findings on this commit. Fix them in a new commit, or answer the wrong ones with --answers.")
+        prompt = PROMPT.format(hurry="" if model in MODELS else HURRY, omitted=", ".join(omitted) or "none", nonce=nonce, answers="\n".join(filter(None, (
+            EARLIER.format("\n".join(f"- {line(f.get('file', ''))}: {line(f['problem'])}" for r in earlier for f in r["findings"] if f["must_fix"])) if earlier else "",
             "The author answers earlier findings below. Check each answer against the code; repeat a finding only if the answer is wrong.\n"
-            f"<answers>\n{answers}\n</answers>") if answers else "")
+            f"<answers>\n{answers}\n</answers>" if answers else ""))))
         transcript = out / f"{model.split('/')[-1]}-{nonce}.txt"
         code = ask(model, prompt, diff, transcript)
         try:
@@ -221,7 +229,7 @@ def review(args):
             failed.append(model)
             continue
         blocking = [f for f in findings if f["must_fix"]]
-        record |= {"passed": not blocking, "findings": findings, "answered": bool(answers),
+        record |= {"passed": not blocking, "findings": findings, "answered": bool(answers), "judged": [r["transcript_sha256"] for r in earlier],
                    "transcript_sha256": hashlib.sha256(transcript.read_bytes()).hexdigest()}
         lines = [f"- {'**Must fix:** ' if f['must_fix'] else ''}`{line(f.get('file', ''))}` {line(f['problem'])}" for f in findings] or ["No findings."]
         post(args.number, record, f"Review by {model.split('/')[-1]}: {'passed' if not blocking else f'{len(blocking)} to fix'}", lines)

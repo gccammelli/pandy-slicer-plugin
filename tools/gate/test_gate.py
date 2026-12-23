@@ -36,8 +36,8 @@ def parity(engine):
             "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
 
 
-def review(model, passed=True, commit=HEAD):
-    return {"kind": "review", "commit": commit, "app": "app", "model": model, "passed": passed, "transcript_sha256": "1"}
+def review(model, passed=True, commit=HEAD, said="1", judged=()):
+    return {"kind": "review", "commit": commit, "app": "app", "model": model, "passed": passed, "transcript_sha256": said, "judged": list(judged)}
 
 
 GOOD = [phone("bambu"), phone("orca"), parity("bambu"), parity("orca"), review("one"), review("two")]
@@ -118,7 +118,10 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge([*rest, review("go/one"), review("zen/one-free")]), "one model from two providers")
         self.assertTrue(judge([*rest, review("one"), review("two", commit=OLD)]))
         self.assertTrue(judge([*GOOD, review("three", passed=False)]))
-        self.assertEqual([], judge([*GOOD, review("three", passed=False), review("three")]))
+        self.assertTrue(judge([*GOOD, review("zen/three-free", passed=False), review("three")]), "asked again until it passed")
+        self.assertTrue(judge([*GOOD, review("three", False), review("three", False, said="2"), review("three", judged=["2"])]))
+        self.assertEqual([], judge([*GOOD, review("three", False), review("three", False, said="2"), review("three", judged=["1", "2"])]))
+        self.assertEqual([], judge([*GOOD, review("three", passed=False, commit=OLD), review("three")]))
         self.assertTrue(judge([*GOOD, review("one", passed=False)]), "a later failure outweighs an earlier pass")
 
     def test_coderabbit_must_have_reviewed_this_commit(self):

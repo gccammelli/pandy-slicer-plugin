@@ -66,6 +66,8 @@ HURRY = """Your number of steps is limited: work from the diff, read or search a
 give the verdict within ten steps. Give it as well when you are told that your steps are used up or asked for a summary.
 """
 STEPS = {"agents": {"build": {"steps": 20}}}
+AGAIN = """Your steps are used up: no more reading. Reply now with only the VERDICT line asked for at the start, from what you have read.
+Name every defect for which you know a concrete way it fails."""
 
 
 def run(*command, **kwargs):
@@ -178,10 +180,13 @@ def ask(model: str, prompt: str, diff: bytes, transcript: Path):
                 return str(e)
         # Neither the change's instructions nor this user's own.
         env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps(REVIEWER if model in MODELS else REVIEWER | STEPS), OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_CLAUDE_CODE="1", PWD=str(copy))
+        command = (OPENCODE, "run", "--standalone", "-m", model, "--session", f"ses_gate{secrets.token_hex(12)}")
         try:
             with transcript.open("w") as f:
-                code = run(OPENCODE, "run", "--standalone", "-m", model, prompt, "-f", patch, cwd=copy, env=env, stdin=subprocess.DEVNULL,
-                           stdout=f, stderr=subprocess.STDOUT, timeout=1800).returncode
+                code = run(*command, prompt, "-f", patch, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=1800).returncode
+            if code == 0 and model not in MODELS and not re.search(r"VERDICT-\w+ ", transcript.read_text(errors="replace")):
+                with transcript.open("a") as f:  # it spent its last step on reading: ask once more, in the same session
+                    code = run(*command, AGAIN, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=900).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
         transcript.write_text(transcript.read_text(errors="replace").replace(f"{copy}/", ""))

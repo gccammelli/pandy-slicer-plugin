@@ -66,7 +66,7 @@ class ReviewTest(unittest.TestCase):
             commit = lambda: subprocess.run("git add -A && git -c user.name=t -c user.email=t@example.com commit -qm x", shell=True, check=True)
             subprocess.run(["git", "init", "-q"], check=True)
             commit()
-            self.assertEqual(0, evidence.ask("m", "p", b"d", Path(tmp, "said.txt")))
+            self.assertEqual(0, evidence.ask(evidence.MODELS[0], "p", b"d", Path(tmp, "said.txt")))
             self.assertEqual({"a.txt", ".gitignore", "change.diff"}, seen["files"])
             self.assertFalse(seen["cwd"].is_relative_to(Path(tmp).resolve()))
             self.assertEqual(("deny", "deny"), (seen["permission"]["*"], seen["permission"]["external_directory"]))
@@ -74,7 +74,7 @@ class ReviewTest(unittest.TestCase):
             Path("link").symlink_to("/etc/passwd")
             commit()
             with self.assertRaises(tarfile.FilterError):
-                evidence.ask("m", "p", b"d", Path(tmp, "said.txt"))
+                evidence.ask(evidence.MODELS[0], "p", b"d", Path(tmp, "said.txt"))
 
     def test_only_the_free_models_are_hurried(self):
         asked = {}
@@ -84,7 +84,7 @@ class ReviewTest(unittest.TestCase):
             return 1
 
         def opencode(*command, env, **_):
-            asked[command[4]] += env["OPENCODE_CONFIG_CONTENT"]
+            asked[command[4]] += env["OPENCODE_CONFIG_CONTENT"]  # after "-m"
             return subprocess.CompletedProcess(command, 0)
 
         pr = {"user": {"login": gate.MAINTAINER}, "head": {"sha": "a", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
@@ -98,6 +98,20 @@ class ReviewTest(unittest.TestCase):
                     evidence.ask(model, "p", b"d", Path(tmp, "said.txt"))
         self.assertEqual([False, True], ["steps are used up" in asked[m] for m in models])
         self.assertEqual([False, True], ['"steps": 20' in asked[m] for m in models])
+
+    def test_a_free_model_without_a_verdict_is_asked_once_more(self):
+        for model, first, asked in ((evidence.OTHER_MODELS[0], "still reading", 2), (evidence.OTHER_MODELS[0], 'VERDICT-n {"findings": []}', 1), (evidence.MODELS[0], "still reading", 1)):
+            calls = []
+
+            def opencode(*command, stdout, **_):
+                calls.append(command)
+                stdout.write(f"{first}\n" if len(calls) == 1 else 'VERDICT-n {"findings": []}\n')
+                return subprocess.CompletedProcess(command, 0)
+
+            with self.subTest(model, first=first), tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, copy_for_review=lambda copy: copy.mkdir(), run=opencode):
+                self.assertEqual(0, evidence.ask(model, "p", b"d", Path(tmp, "said.txt")))
+                self.assertEqual((asked, 1), (len(calls), len({c[c.index("--session") + 1] for c in calls})))
+                self.assertEqual(model != evidence.MODELS[0], "VERDICT" in Path(tmp, "said.txt").read_text())
 
     def test_anything_else_is_no_review(self):
         good = 'VERDICT-n1 {"findings": []}'

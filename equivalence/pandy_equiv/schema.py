@@ -1,6 +1,7 @@
 """Every slicing option Bambu Studio defines, read from upstream's PrintConfig.cpp (the PrintConfigDef, where each
 option is declared with `def = this->add("key", coType)` followed by its limits and choices). Writes schema.json:
-key -> {type, min, max, enum, mode}. The sweeps in cases.py derive their values from it, so "every setting" means
+key -> {type, min, max, enum, mode}.
+It stops when a choice (coEnum) comes out without its list. The sweeps in cases.py derive their values from it, so "every setting" means
 every option in this list, and the list itself is reviewable."""
 import json
 import re
@@ -10,14 +11,31 @@ from pathlib import Path
 ADD = re.compile(r'def\s*=\s*this->add(?:_nullable)?\(\s*"([A-Za-z0-9_]+)"\s*,\s*(co[A-Za-z]+)\s*\)')
 
 
+TEXT = r'"(?:[^"\\]|\\.)*"'
+TEXTS = rf'{TEXT}(?:\s*{TEXT})*'  # C++ joins literals that follow each other
+
+
 def unescape(text: str) -> str:
     """A C string literal's escapes read, and the rest kept as it is. Decoding the whole literal with "unicode_escape"
     reads its UTF-8 bytes one character each: "°" came out as "Â°" and "mm²" as "mmÂ²"."""
-    return re.sub(r"\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)", lambda m: m.group(0).encode().decode("unicode_escape"), text)
+    return re.sub(r"\\(?:x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0-7]{1,3}|.)", lambda m: m.group(0).encode().decode("unicode_escape"), text)
+
+
+def literal(source: str) -> str:
+    """The text of one or more C string literals in a row."""
+    return "".join(unescape(t[1:-1]) for t in re.findall(TEXT, source))
+
+
+def choices(body: str, name: str, known: dict) -> list:
+    """The option's enum_values or enum_labels: added one by one, or taken over from another option."""
+    if other := re.search(rf'def->{name}\s*=\s*(\w+)->{name}\s*;', body):
+        return known.get(other[1], {}).get(name, [])
+    return [literal(t) for t in re.findall(rf'def->{name}\.(?:push_back|emplace_back)\(\s*(?:_?L\(\s*)?({TEXTS})', body)]
 
 
 def parse(src: str) -> dict:
     out = {}
+    known = {}  # of options kept in a variable, "auto def_top_fill_pattern = def = this->add(...)": their choices
     marks = list(ADD.finditer(src))
     for i, m in enumerate(marks):
         body = src[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(src)]
@@ -29,16 +47,18 @@ def parse(src: str) -> dict:
             mm = re.search(rf"def->{name}\s*=\s*([-0-9.eE+]+)\s*;", body)
             if mm:
                 e[name] = float(mm.group(1))
-        enum = re.findall(r'def->enum_values\.push_back\(\s*"([^"]*)"\s*\)', body)
+        lists = {name: choices(body, name, known) for name in ("enum_values", "enum_labels")}
+        if variable := re.search(r"(\w+)\s*=\s*$", src[:m.start()][-200:]):
+            known[variable[1]] = lists
+        enum, labels = lists.values()
         if enum:
             e["enum"] = enum
-            labels = re.findall(r'def->enum_labels\.push_back\(\s*(?:_?L\(\s*)?"([^"]*)"', body)
             if len(labels) == len(enum):
                 e["enum_labels"] = labels
         for name in ("label", "full_label", "category", "tooltip", "sidetext"):
-            mm = re.search(rf'def->{name}\s*=\s*(?:_?L\(\s*)?"((?:[^"\\]|\\.)*)"', body)
+            mm = re.search(rf'def->{name}\s*=\s*(?:_?L\(\s*)?({TEXTS})', body)
             if mm:
-                e[name] = unescape(mm.group(1))
+                e[name] = literal(mm[1])
         mode = re.search(r"def->mode\s*=\s*(com[A-Za-z]+)", body)
         if mode:
             e["mode"] = mode.group(1)
@@ -48,8 +68,16 @@ def parse(src: str) -> dict:
     return out
 
 
+def check(schema: dict):
+    """Fails when a choice has no list: the app could only offer it as a text to type."""
+    empty = sorted(k for k, v in schema.items() if v["type"].startswith("coEnum") and not v.get("enum"))
+    if empty:
+        raise SystemExit(f"Choices filled in a way schema.py doesn't read: {', '.join(empty)}")
+
+
 if __name__ == "__main__":
     src = Path(sys.argv[1]).read_text(encoding="utf-8")
     schema = parse(src)
+    check(schema)
     Path(sys.argv[2]).write_text(json.dumps(schema, indent=1, sort_keys=True), encoding="utf-8")
     print(f"{len(schema)} options -> {sys.argv[2]}")

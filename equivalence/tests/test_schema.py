@@ -1,5 +1,10 @@
 """The schema's texts are what upstream wrote: escapes read, UTF-8 kept."""
-from pandy_equiv.schema import parse, unescape
+import json
+from pathlib import Path
+
+import pytest
+
+from pandy_equiv.schema import check, parse, unescape
 
 
 def test_utf8_survives_and_c_escapes_are_read():
@@ -8,6 +13,8 @@ def test_utf8_survives_and_c_escapes_are_read():
     assert unescape("∆°C") == "∆°C"
     assert unescape(r"line\nnext \"quoted\" back\\slash") == 'line\nnext "quoted" back\\slash'
     assert unescape(r"\xB0 and \101") == "° and A"
+    # OrcaSlicer writes some texts with universal character names.
+    assert unescape(r"it\u2019s \U00002103") == "it’s ℃"
 
 
 def test_parse_keeps_the_degree_sign():
@@ -22,3 +29,38 @@ def test_parse_keeps_the_degree_sign():
     assert option["sidetext"] == "°"
     assert option["label"] == "Threshold angle"
     assert (option["min"], option["max"]) == (0.0, 90.0)
+
+
+def test_choices_are_read_however_upstream_fills_them():
+    src = '''
+    auto def_top = def = this->add("top", coEnum);
+    def->enum_values.push_back("a"); def->enum_values.push_back("b");
+    def->enum_labels.push_back(L("A")); def->enum_labels.push_back(L("B"));
+    def                = this->add("sub", coEnum);
+    def->enum_values   = def_top->enum_values;
+    def->enum_labels   = def_top->enum_labels;
+    def = this->add("face", coEnums);
+    def->enum_values.emplace_back(L("left_right"));
+    def->enum_labels.emplace_back(L("Left and right"));
+    def = this->add("number", coInt);
+    '''
+    schema = parse(src)
+    assert schema["sub"] == schema["top"] == {"type": "coEnum", "enum": ["a", "b"], "enum_labels": ["A", "B"]}
+    assert (schema["face"]["enum"], schema["face"]["enum_labels"]) == (["left_right"], ["Left and right"])
+    check(schema)
+    with pytest.raises(SystemExit, match="other"):
+        check(parse(src + 'def = this->add("other", coEnum); def->enum_values = something(else);'))
+
+
+def test_a_text_in_several_literals_is_read_whole():
+    src = '''def = this->add("tip", coFloat);
+    def->tooltip = L("A thicker tip is "
+                     "stronger, \\"but\\" "   "marks more.\\n");
+    def->label = L("Tip"); def->sidetext = "mm";'''
+    option = parse(src)["tip"]
+    assert option["tooltip"] == 'A thicker tip is stronger, "but" marks more.\n'
+    assert (option["label"], option["sidetext"]) == ("Tip", "mm")
+
+
+def test_the_schema_in_the_app_has_every_choice():
+    check(json.loads((Path(__file__).resolve().parents[1] / "schema.json").read_text()))

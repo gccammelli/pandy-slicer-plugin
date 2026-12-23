@@ -1,0 +1,219 @@
+"""The gate must refuse whenever something is missing: one complete case, then each piece taken away or spoiled."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gate
+
+HEAD, OLD = "a" * 40, "b" * 40
+VERSIONS = {"bambu": "02.09.02.65", "orca": "2.5.4"}
+NEED = {"reviews": True, "phone": ["bambu", "orca"], "parity": ["bambu", "orca"], "removed": [], "known": {"bambu": {}, "orca": {}},
+        "catalog": {"bambu": "cb", "orca": "co"}}
+ENGINES = {"bambu": "bi", "orca": "oi"}
+PR = {"head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}, "user": {"login": gate.MAINTAINER},
+      "labels": [], "draft": False}
+CHECK = {"name": "CodeRabbit", "app": {"slug": "coderabbitai"}, "head_sha": HEAD, "started_at": "1", "status": "completed",
+         "conclusion": "success", "output": {"summary": "Result: Success - Review completed"}}
+RABBIT = {"id": 1, "created_at": "1", "user": {"login": "coderabbitai[bot]"},
+          "body": f'<!-- final_review_risk_coverage:{{"coveredCommitId":"{HEAD}","kind":"reviewed"}} -->'}
+
+
+def phone(engine):
+    runs = [{"check": c, "case": n, "passed": True, "md5_verified": True, "safety_problems": [], "identical": True}
+            for c, n in gate.PHONE_CHECKS[engine]]
+    return {"kind": "phone", "commit": HEAD, "app": "app", "engine": engine, "engine_version": VERSIONS[engine], "apk_files": {"lib": "1"},
+            "catalog_sha256": NEED["catalog"][engine], "runs": runs}
+
+
+def parity(engine):
+    return {"kind": "parity", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
+            "engine_inputs": ENGINES[engine], "eigen": True, "runs": 10, "ref_runs": 20, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
+
+
+def review(model, passed=True, commit=HEAD):
+    return {"kind": "review", "commit": commit, "app": "app", "model": model, "passed": passed, "transcript_sha256": "1"}
+
+
+GOOD = [phone("bambu"), phone("orca"), parity("bambu"), parity("orca"), review("one"), review("two")]
+
+
+def comment(record, i, author=gate.MAINTAINER):
+    return {"id": i, "created_at": f"{i:03}", "user": {"login": author}, "body": f"{gate.MARKER}\n```json\n{json.dumps(record)}\n```"}
+
+
+def judge(found=GOOD, need=NEED, pr=PR, checks=(CHECK,), others=(RABBIT,), author=gate.MAINTAINER, reviews=()):
+    comments = [*others, *(comment(r, i + 2, author) for i, r in enumerate(found))]
+    return gate.judge(pr, need, VERSIONS, "app", ENGINES, comments, list(checks), list(reviews))
+
+
+class JudgeTest(unittest.TestCase):
+    def test_complete_evidence_passes(self):
+        self.assertEqual([], judge())
+
+    def test_every_record_is_needed(self):
+        for i, record in enumerate(GOOD):
+            with self.subTest(record["kind"], who=record.get("engine") or record.get("model")):
+                self.assertTrue(judge(GOOD[:i] + GOOD[i + 1:]))
+
+    def test_every_phone_check_is_needed_and_must_pass(self):
+        for engine in gate.ENGINES:
+            for i, run in enumerate(phone(engine)["runs"]):
+                for change in ("missing", "failed"):
+                    with self.subTest(engine=engine, run=run["check"], change=change):
+                        record = phone(engine)
+                        if change == "missing":
+                            del record["runs"][i]
+                        else:
+                            record["runs"][i]["passed"] = False
+                        self.assertTrue(judge([*GOOD, record]))
+
+    def test_unverified_slices_are_refused(self):
+        for field, value in (("md5_verified", False), ("safety_problems", ["x"]), ("identical", False)):
+            record = phone("orca")
+            for run in record["runs"]:
+                run[field] = value
+            self.assertTrue(judge([*GOOD, record]), field)
+
+    def test_wrong_engine_version_or_other_build_is_refused(self):
+        for make in (phone, parity):
+            self.assertTrue(judge([*GOOD, {**make("orca"), "engine_version": "2.5.0"}]))
+        self.assertTrue(judge([*GOOD, {**phone("orca"), "apk_files": {"lib": "2"}}]))
+        self.assertTrue(judge([*GOOD, {**phone("orca"), "catalog_sha256": "older"}]))
+        self.assertTrue(judge(need={**NEED, "catalog": {}}))
+        self.assertTrue(judge([{**r, "app": "other"} if r["kind"] == "phone" else r for r in GOOD]))
+        self.assertTrue(judge([{**r, "engine_inputs": "other"} if r["kind"] == "parity" else r for r in GOOD]))
+
+    def test_differences_need_a_listed_reason(self):
+        found = [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": "differs"}}]
+        self.assertTrue(judge(found))
+        self.assertEqual([], judge(found, {**NEED, "known": {"bambu": {"vase": "reason"}}}))
+        broken = [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": "failed"}}]
+        self.assertTrue(judge(broken, {**NEED, "known": {"bambu": {"vase": "reason"}}}), "only a G-code difference can be excused")
+        for cases in ({}, {"cube": "same"}):
+            self.assertTrue(judge([*GOOD, {**parity("bambu"), "cases": cases}]))
+        self.assertTrue(judge([*GOOD, {**parity("orca"), "eigen": False}]))
+        self.assertTrue(judge([*GOOD, {**parity("bambu"), "runs": 1}]))
+        self.assertTrue(judge([*GOOD, {**parity("bambu"), "ref_runs": 5}]))
+
+    def test_reviews_are_for_this_commit_by_two_models_with_nothing_open(self):
+        rest = GOOD[:4]
+        self.assertTrue(judge([*rest, review("one"), review("one")]))
+        self.assertTrue(judge([*rest, review("one"), review("two", commit=OLD)]))
+        self.assertTrue(judge([*GOOD, review("three", passed=False)]))
+        self.assertEqual([], judge([*GOOD, review("three", passed=False), review("three")]))
+        self.assertTrue(judge([*GOOD, review("one", passed=False)]), "a later failure outweighs an earlier pass")
+
+    def test_coderabbit_must_have_reviewed_this_commit(self):
+        skipped = {**CHECK, "output": {"summary": "Result: Success - Review skipped"}}
+        for checks in ((), ({**CHECK, "status": "in_progress"},), (skipped,), (CHECK, {**skipped, "started_at": "2"}),
+                       ({**CHECK, "conclusion": "failure"},), ({**CHECK, "app": {"slug": "github-actions"}},), ({**CHECK, "head_sha": OLD},)):
+            self.assertTrue(judge(checks=checks))
+        self.assertTrue(judge(others=()))
+        self.assertTrue(judge(others=({**RABBIT, "body": RABBIT["body"].replace(HEAD, OLD)},)))
+        self.assertTrue(judge(others=({**RABBIT, "user": {"login": "someone"}},)))
+        self.assertEqual([], judge(others=(), reviews=({"user": {"login": "coderabbitai[bot]"}, "commit_id": HEAD},)))
+
+    def test_only_the_maintainers_records_count(self):
+        self.assertTrue(judge(author="someone"))
+
+    def test_a_damaged_record_refuses(self):
+        for body in ("", "```json\n{\n```", "```json\n[]\n```", '```json\n{"kind": "review"}\n```'):
+            with self.assertRaises(gate.Refused):
+                gate.records([{**comment({}, 5), "body": gate.MARKER + "\n" + body}])
+
+    def test_outside_work_drafts_and_removals_need_approval(self):
+        label = [{"name": "maintainer-approved"}]
+        for change in ({"user": {"login": "someone"}}, {"head": {"sha": HEAD, "repo": {"full_name": "x/r"}}}, {"head": {"sha": HEAD, "repo": None}}):
+            self.assertTrue(judge(pr={**PR, **change}))
+            self.assertEqual([], judge(pr={**PR, **change, "labels": label}))
+        self.assertTrue(judge(pr={**PR, "draft": True}))
+        removed = {**NEED, "removed": ["X1"]}
+        self.assertTrue(judge(need=removed))
+        self.assertEqual([], judge(need=removed, pr={**PR, "labels": label}))
+
+
+class RequirementsTest(unittest.TestCase):
+    """What a change must prove, on a small repository."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+        subprocess.run(["git", "init", "-q", "."], check=True)
+        kind = 'BAMBU("bambu", "Bambu Studio", "1.0", "a"),\n ORCA("orca", "OrcaSlicer", "2.0", "b")'
+        self.write({gate.ENGINE_KIND: kind, gate.VERSION_FILE: '    versionCode = 6\n    versionName = "0.1.5"\n    minSdk = 26\n',
+                    "engine/a.c": "1", "engine/orca/b.py": "1", "docs/x.txt": "1", "app/A.kt": "1",
+                    "equivalence/profiles.json": '{"printers": {"X1": {}, "A1": {}}}', "equivalence/schema.json": '{"wall_loops": {}}'})
+        self.base = self.commit()
+
+    def write(self, files):
+        for path, text in files.items():
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(text)
+
+    def commit(self):
+        subprocess.run(["git", "add", "-A"], check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], check=True)
+        return gate.git("rev-parse", "HEAD").decode().strip()
+
+    def need(self, files):
+        self.write(files)
+        return gate.requirements(self.base, self.commit())
+
+    def test_a_version_bump_needs_nothing_more(self):
+        need = self.need({gate.VERSION_FILE: '    versionCode = 7\n    versionName = "0.1.6"\n    minSdk = 26\n'})
+        self.assertEqual((False, [], []), (need["reviews"], need["phone"], need["parity"]))
+
+    def test_a_bump_hiding_another_change_needs_everything(self):
+        need = self.need({gate.VERSION_FILE: '    versionCode = 7\n    versionName = "0.1.6"\n    minSdk = 21\n'})
+        self.assertEqual((True, ["bambu", "orca"]), (need["reviews"], need["phone"]))
+
+    def test_docs_need_reviews_only(self):
+        need = self.need({"docs/x.txt": "2", "tools/gate/new.py": "x"})
+        self.assertEqual((True, [], []), (need["reviews"], need["phone"], need["parity"]))
+
+    def test_unknown_files_count_as_app(self):
+        self.assertEqual(["bambu", "orca"], self.need({"something.new": "x"})["phone"])
+
+    def test_engine_changes_need_the_comparison(self):
+        self.assertEqual(["orca"], self.need({"engine/orca/b.py": "2"})["parity"])
+        self.assertEqual(["bambu", "orca"], self.need({"engine/a.c": "2"})["parity"])
+
+    def test_an_engine_version_change_needs_its_comparison(self):
+        self.assertEqual(["orca"], self.need({gate.ENGINE_KIND: Path(gate.ENGINE_KIND).read_text().replace('"2.0"', '"2.1"')})["parity"])
+
+    def test_an_unreadable_version_refuses(self):
+        with self.assertRaises(gate.Refused):
+            self.need({gate.ENGINE_KIND: "moved"})
+
+    def test_removed_printers_and_settings_are_named(self):
+        self.write({gate.CATALOG: '{"bambu": ["printer X1", "printer A1"], "orca": ["printer X1"]}'})
+        self.base = self.commit()
+        self.assertEqual(["bambu printer X1"], self.need({gate.CATALOG: '{"bambu": ["printer A1", "new"], "orca": ["printer X1"]}'})["removed"])
+        Path(gate.CATALOG).unlink()
+        self.assertEqual(4, len(self.need({})["removed"]) + 1)
+
+    def test_known_differences_need_reasons(self):
+        listed = {"bambu 1.1": {"vase": "Differs like the official build differs from itself"}}
+        kind = Path(gate.ENGINE_KIND).read_text().replace('"1.0"', '"1.1"')
+        self.assertEqual({"bambu": listed["bambu 1.1"]}, self.need({gate.ENGINE_KIND: kind, gate.KNOWN_DIFFERENCES: json.dumps(listed)})["known"])
+        with self.assertRaises(gate.Refused):
+            self.need({gate.KNOWN_DIFFERENCES: '{"bambu 1.1": {"vase": "ok"}}'})
+
+    def test_app_code_changes_keep_the_engine_comparison(self):
+        self.write({"app/A.kt": "2"})
+        head = self.commit()
+        self.assertNotEqual(gate.app_digest(self.base), gate.app_digest(head))
+        self.assertEqual(gate.engine_digest(self.base, "bambu"), gate.engine_digest(head, "bambu"))
+        self.write({"engine/orca/b.py": "2"})
+        self.assertEqual(gate.engine_digest(head, "bambu"), gate.engine_digest(self.commit(), "bambu"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Decides whether a pull request may merge, from evidence on GitHub alone. Anything missing or unreadable refuses.
+
+  gate.py PR_NUMBER    run by .github/workflows/merge-gate.yml from main, never from the pull request's own copy
+
+The rules are in tools/gate/README.md. Evidence records are pull request comments by the maintainer's account that
+tools/gate/evidence.py writes; each names the commit it was made on and a digest of everything that goes into the app.
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import zipfile
+from fnmatch import fnmatch
+
+MAINTAINER = "gccammelli"
+MARKER = "<!-- pandy-evidence:v1 -->"
+STATUS = "merge-gate"
+VERSION_FILE = "app/build.gradle.kts"
+ENGINE_KIND = "shared/src/commonMain/kotlin/io/github/gccammelli/pandystudio/slicer/EngineKind.kt"
+# Nothing here reaches the APK. Every path that isn't listed counts as part of the app.
+NOT_IN_APP = ("docs/*", "*.md", "LICENSE", ".gitignore", ".coderabbit.yaml", ".github/*", "tools/gate/*")
+ENGINES = {"bambu": "BAMBU", "orca": "ORCA"}
+# What each engine must have done on a phone: (check, case).
+PHONE_CHECKS = {
+    "bambu": {("slice", "cube"), ("slice", "benchy")},
+    "orca": {("slice", "cube"), ("slice", "benchy"), ("resources", "cube"), ("stale-resources", "cube"),
+             ("server-refusal", "cube"), ("unknown-engine", "cube")},
+}
+MIN_REVIEW_MODELS = 2
+# The whole suite, not its quick subset: smoke.py --all for Orca, the smoke suite for Bambu Studio.
+MIN_PARITY_CASES = {"bambu": 31, "orca": 17}
+# Bambu Studio's output varies, so it is compared this many times, each with this many official runs.
+BAMBU_RUNS, BAMBU_REF_RUNS = 10, 20
+CATALOG = "tools/gate/catalog.json"
+# Cases that differ from the official build for a reason, reviewed with the change that adds them.
+KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
+
+
+class Refused(Exception):
+    """The evidence can't be read, so nothing is allowed."""
+
+
+# ---- the commit
+
+def git(*args) -> bytes:
+    run = subprocess.run(["git", *args], capture_output=True)
+    if run.returncode:
+        raise Refused(f"git {args[0]} failed: {run.stderr.decode(errors='replace').strip()}")
+    return run.stdout
+
+
+def in_app(path: str) -> bool:
+    return not any(fnmatch(path, p) for p in NOT_IN_APP)
+
+
+def without_version(text: str) -> str:
+    text = re.sub(r"(?m)^(\s*versionCode = )\d+$", r"\g<1>0", text)
+    return re.sub(r'(?m)^(\s*versionName = )"[0-9.]+"$', r'\g<1>"0"', text)
+
+
+def tree(commit: str) -> dict:
+    """path -> "mode blob" for every file of [commit]."""
+    files = {}
+    for entry in git("ls-tree", "-r", "-z", commit).decode().split("\0"):
+        if entry:
+            meta, path = entry.split("\t", 1)
+            mode, _, blob = meta.split(" ")
+            files[path] = f"{mode} {blob}"
+    return files
+
+
+def show(commit: str, path: str) -> str:
+    return git("show", f"{commit}:{path}").decode()
+
+
+def app_files(commit: str) -> dict:
+    """The files that decide what the app does, the version number apart: a bump alone needs no new phone test."""
+    files = {p: v for p, v in tree(commit).items() if in_app(p)}
+    files[VERSION_FILE] = hashlib.sha256(without_version(show(commit, VERSION_FILE)).encode()).hexdigest()
+    return files
+
+
+def digest(files: dict) -> str:
+    return hashlib.sha256("\n".join(f"{p}\0{v}" for p, v in sorted(files.items())).encode()).hexdigest()
+
+
+def app_digest(commit: str) -> str:
+    return digest(app_files(commit))
+
+
+def engine_digest(commit: str, engine: str) -> str:
+    """What the comparison with the official build depends on; app code can change without repeating those hours."""
+    return digest({p: v for p, v in tree(commit).items() if in_app(p) and p.startswith(("engine/", "equivalence/"))
+                   and not (engine == "bambu" and p.startswith("engine/orca/"))})
+
+
+def engine_versions(commit: str) -> dict:
+    text = show(commit, ENGINE_KIND)
+    found = {}
+    for engine, name in ENGINES.items():
+        match = re.search(rf'\b{name}\("{engine}", "[^"]+", "([0-9.]+)"', text)
+        if not match:
+            raise Refused(f"No version for the {engine} engine in {ENGINE_KIND}")
+        found[engine] = match.group(1)
+    return found
+
+
+def catalog(commit: str) -> dict:
+    """The printers and settings the app offers per engine, as the last phone-tested build had them."""
+    if CATALOG not in tree(commit):
+        return {}
+    listed = json.loads(show(commit, CATALOG))
+    if listed.keys() != ENGINES.keys() or not all(listed.values()):
+        raise Refused(f"{CATALOG} must list both engines")
+    return listed
+
+
+def catalog_digest(names: list) -> str:
+    return hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+
+
+def removed_names(base: str, head: str) -> list:
+    before, after = catalog(base), catalog(head)
+    return [f"{engine} {name}" for engine in before for name in sorted(set(before[engine]) - set(after.get(engine, [])))]
+
+
+def known_differences(commit: str, engine: str, version: str) -> dict:
+    if KNOWN_DIFFERENCES not in tree(commit):
+        return {}
+    listed = json.loads(show(commit, KNOWN_DIFFERENCES)).get(f"{engine} {version}", {})
+    if not all(isinstance(reason, str) and len(reason) >= 20 for reason in listed.values()):
+        raise Refused(f"{KNOWN_DIFFERENCES}: every known difference needs a reason")
+    return listed
+
+
+def requirements(base: str, head: str) -> dict:
+    """What a change from [base] to [head] has to prove."""
+    before, after = tree(base), tree(head)
+    changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+    old, new = app_files(base), app_files(head)
+    app = {p for p in old.keys() | new.keys() if old.get(p) != new.get(p)}
+    was, now = engine_versions(base), engine_versions(head)
+    parity = {e for e in ENGINES if was[e] != now[e]}
+    for path in app:
+        if path.startswith("engine/orca/"):
+            parity.add("orca")
+        elif path.startswith("engine/"):  # shared start-up code and maths library: both engines
+            parity.update(ENGINES)
+        elif path.startswith("equivalence/") and path.endswith(".json"):
+            parity.add("bambu")
+    return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app else [], "parity": sorted(parity),
+            "removed": removed_names(base, head), "known": {e: known_differences(head, e, now[e]) for e in sorted(parity)},
+            "catalog": {e: catalog_digest(names) for e, names in catalog(head).items()}}
+
+
+# ---- the evidence
+
+def records(comments: list) -> list:
+    """The evidence in [comments], oldest first. A damaged record is an error, not a missing one."""
+    found = []
+    for comment in sorted(comments, key=lambda c: (c["created_at"], c["id"])):
+        body = comment["body"] or ""
+        if MARKER not in body or comment["user"]["login"] != MAINTAINER:
+            continue
+        block = re.search(r"```json\n(.*?)\n```", body, re.S)
+        try:
+            record = json.loads(block.group(1))
+            if not isinstance(record, dict) or not all(isinstance(record[k], str) for k in ("kind", "commit", "app")):
+                raise ValueError
+        except (AttributeError, KeyError, ValueError):
+            raise Refused(f"Evidence comment {comment['id']} is damaged; fix or delete it")
+        found.append(record)
+    return found
+
+
+def latest(found: list, kind: str, key: str) -> dict:
+    return {r.get(key): r for r in found if r["kind"] == kind}
+
+
+def phone_problems(record, engine: str, version: str, catalog_sha256) -> list:
+    if not record:
+        return [f"no phone test of the {engine} engine for this version of the app"]
+    problems = []
+    if record.get("engine_version") != version:
+        problems.append(f"the phone sliced with {engine} {record.get('engine_version')}, not {version}")
+    if not record.get("apk_files"):
+        problems.append(f"the {engine} phone test doesn't say which engine files it used")
+    if not catalog_sha256 or record.get("catalog_sha256") != catalog_sha256:
+        problems.append(f"{CATALOG} doesn't match the printers and settings {engine} has in the tested app")
+    runs = {(r.get("check"), r.get("case")): r for r in record.get("runs") or []}
+    for check, case in sorted(PHONE_CHECKS[engine]):
+        run = runs.get((check, case))
+        if not run:
+            problems.append(f"the phone test of {engine} lacks {check} {case}")
+        elif run.get("passed") is not True:
+            problems.append(f"{check} {case} failed on the phone with {engine}")
+        elif check == "slice" and not (run.get("md5_verified") is True and run.get("safety_problems") == []
+                                       and (engine != "orca" or run.get("identical") is True)):
+            problems.append(f"{case} sliced on the phone with {engine} isn't verified")
+    return problems
+
+
+def apk_files(path) -> dict:
+    """SHA-256 of the engines and their resources in an APK: the same in a test build and in the release."""
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if n.startswith(("lib/", "assets/")) and not n.startswith("assets/dexopt/") and not n.endswith("/")]
+        return {n: hashlib.sha256(z.read(n)).hexdigest() for n in sorted(names)}
+
+
+def apk_catalog(path) -> dict:
+    """The printers and settings an APK offers, from the archives its engines ship with."""
+    archives = {"bambu": ("assets/engine-resources.zip", "resources/profiles/BBL.json"),
+                "orca": ("assets/orca-resources.zip", "pandy/editor/profiles/BBL.json")}
+    found = {}
+    with zipfile.ZipFile(path) as apk:
+        for engine, (archive, profiles) in archives.items():
+            with zipfile.ZipFile(io.BytesIO(apk.read(archive))) as z:
+                index, layout = json.loads(z.read(profiles)), json.loads(z.read("pandy/layout.json"))
+                # The list also names base presets and G-code templates, which nobody can choose.
+                folder = profiles.removesuffix(".json")
+                printers = {f"printer {p['name']}" for p in index["machine_list"]
+                            if json.loads(z.read(f"{folder}/{p['sub_path']}")).get("instantiation") == "true"}
+            settings = {f"{kind} setting {key}" for kind in ("process", "filament") for page in layout[kind] for group in page["groups"] for key in group["options"]}
+            if not printers or not settings:
+                raise Refused(f"The {engine} engine's archive lists no printers or settings")
+            found[engine] = sorted(printers | settings)
+    return found
+
+
+def parity_problems(record, engine: str, version: str, known: dict) -> list:
+    if not record:
+        return [f"no comparison of {engine} with the official build for this version of the app"]
+    problems = []
+    if record.get("engine_version") != version:
+        problems.append(f"the comparison is of {engine} {record.get('engine_version')}, not {version}")
+    cases = record.get("cases")
+    if not cases or not isinstance(cases, dict):
+        return problems + [f"the comparison of {engine} lists no cases"]
+    if len(cases) < MIN_PARITY_CASES[engine]:
+        problems.append(f"the comparison of {engine} covers {len(cases)} of {MIN_PARITY_CASES[engine]} cases")
+    if engine == "bambu" and not (record.get("runs", 0) >= BAMBU_RUNS and record.get("ref_runs", 0) >= BAMBU_REF_RUNS):
+        problems.append(f"bambu needs {BAMBU_RUNS} runs, each compared with {BAMBU_REF_RUNS} official ones")
+    if engine == "orca" and record.get("eigen") is not True:
+        problems.append("the eigen-parity test of orca's maths library hasn't passed")
+    return problems + [f"{engine} differs from the official build: {name}" for name, result in sorted(cases.items())
+                       if not (result == "same" or result == "differs" and name in known)]
+
+
+def review_problems(found: list, head: str) -> list:
+    reviews = latest([r for r in found if r["commit"] == head], "review", "model")
+    problems = [f"the review by {m} found problems that are still open" for m, r in sorted(reviews.items(), key=str) if r.get("passed") is not True]
+    passed = [m for m, r in reviews.items() if m and r.get("passed") is True and r.get("transcript_sha256")]
+    if len(passed) < MIN_REVIEW_MODELS:
+        problems.append(f"{len(passed)} of {MIN_REVIEW_MODELS} reviews by different models passed on this exact commit")
+    return problems
+
+
+def coderabbit_problems(checks: list, comments: list, reviews: list, head: str) -> list:
+    """Its check also turns green when a review was skipped or rate-limited, so look for the review itself."""
+    runs = [c for c in checks if c["name"] == "CodeRabbit" and c["app"]["slug"] == "coderabbitai" and c["head_sha"] == head]
+    run = max(runs, key=lambda c: c["started_at"] or "", default=None)
+    if not run or run["status"] != "completed":
+        return ["CodeRabbit hasn't finished reviewing this commit"]
+    if run["conclusion"] != "success" or "Review completed" not in ((run.get("output") or {}).get("summary") or ""):
+        return ["CodeRabbit didn't complete a review of this commit"]
+    covered = any(r["user"]["login"] == "coderabbitai[bot]" and r["commit_id"] == head for r in reviews)
+    for comment in comments:
+        if comment["user"]["login"] == "coderabbitai[bot]":
+            for text in re.findall(r"<!-- final_review_risk_coverage:(\{.*?\}) -->", comment["body"] or ""):
+                try:
+                    coverage = json.loads(text)
+                except ValueError:
+                    continue
+                covered |= coverage.get("coveredCommitId") == head and coverage.get("kind") == "reviewed"
+    return [] if covered else ["CodeRabbit doesn't say it reviewed this exact commit"]
+
+
+def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comments: list, checks: list, reviews: list) -> list:
+    """Every reason not to merge; empty means it may."""
+    head, problems = pr["head"]["sha"], []
+    ours = pr["user"]["login"] == MAINTAINER and (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"]
+    labels = {label["name"] for label in pr["labels"]}
+    if not ours and "maintainer-approved" not in labels:
+        problems.append("it comes from someone else and needs the maintainer's approval (label maintainer-approved)")
+    if pr["draft"]:
+        problems.append("it is a draft")
+    found = records(comments)
+    current = [r for r in found if r["app"] == app]
+    if need["reviews"]:
+        problems += coderabbit_problems(checks, comments, reviews, head) + review_problems(found, head)
+    phones = latest(current, "phone", "engine")
+    for engine in need["phone"]:
+        problems += phone_problems(phones.get(engine), engine, versions[engine], need["catalog"].get(engine))
+    if need["phone"] and len({json.dumps(phones[e].get("apk_files"), sort_keys=True) for e in need["phone"] if e in phones}) > 1:
+        problems.append("the engines weren't tested in the same app build")
+    for engine in need["parity"]:
+        same = [r for r in found if r.get("engine_inputs") == engines[engine]]
+        problems += parity_problems(latest(same, "parity", "engine").get(engine), engine, versions[engine], need["known"].get(engine, {}))
+    if need["removed"] and "maintainer-approved" not in labels:
+        problems.append(f"it removes printers or settings and needs the maintainer's approval (label maintainer-approved): {', '.join(need['removed'][:5])}")
+    return problems
+
+
+# ---- GitHub
+
+def api(path: str, *args):
+    run = subprocess.run(["gh", "api", path, *args], capture_output=True, text=True)
+    if run.returncode:
+        raise Refused(f"GitHub didn't answer {path.split('?')[0]}: {run.stderr.strip()[:200]}")
+    return json.loads(run.stdout) if run.stdout.strip() else None
+
+
+def pages(path: str, key=None) -> list:
+    out, page = [], 1
+    while True:
+        data = api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        batch = data[key] if key else data
+        out += batch
+        if len(batch) < 100:
+            return out
+        page += 1
+
+
+def evaluate(repo: str, number: int) -> tuple:
+    pr = api(f"repos/{repo}/pulls/{number}")
+    head = pr["head"]["sha"]
+    git("fetch", "-q", "origin", f"refs/pull/{number}/head", pr["base"]["ref"])
+    base = git("merge-base", head, f"origin/{pr['base']['ref']}").decode().strip()
+    need = requirements(base, head)
+    problems = judge(pr, need, engine_versions(head), app_digest(head), {e: engine_digest(head, e) for e in ENGINES}, pages(f"repos/{repo}/issues/{number}/comments"),
+                     pages(f"repos/{repo}/commits/{head}/check-runs", "check_runs"), pages(f"repos/{repo}/pulls/{number}/reviews"))
+    return head, need, problems
+
+
+def main() -> int:
+    repo, number = os.environ["GITHUB_REPOSITORY"], int(sys.argv[1])
+    if api(f"repos/{repo}/pulls/{number}")["state"] != "open":
+        print("Not open: nothing to decide.")
+        return 0
+    try:
+        head, need, problems = evaluate(repo, number)
+    except (Refused, KeyError, TypeError, AttributeError, ValueError) as e:
+        head, need, problems = api(f"repos/{repo}/pulls/{number}")["head"]["sha"], None, [str(e) or type(e).__name__]
+    lines = [f"Commit {head}", f"Needs: {json.dumps(need)}", *(f"- {p}" for p in problems)] + ([] if problems else ["May merge."])
+    print("\n".join(lines))
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write("\n".join(lines) + "\n")
+    text = f"{len(problems)} missing: {problems[0]}" if problems else "All evidence is there"
+    if os.environ.get("GATE_POST") == "1":
+        api(f"repos/{repo}/statuses/{head}", "-f", f"state={'failure' if problems else 'success'}", "-f", f"context={STATUS}",
+            "-f", f"description={text[:140]}", "-f", f"target_url={os.environ['GATE_RUN_URL']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

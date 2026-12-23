@@ -1,0 +1,53 @@
+# Posts the required "merge-gate" status on each pull request's newest commit (rules: tools/gate/README.md).
+# It runs main's copy of the gate and only reads the pull request's files through git: none of its code runs here.
+name: Merge gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Pull request number
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'check_run' || github.event.check_run.app.slug == 'coderabbitai')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      issues: read
+      pull-requests: read
+      statuses: write # the verdict
+    concurrency:
+      group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.check_run.head_sha || inputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_POST: "1"
+          GATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
+          SHA: ${{ github.event.check_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NUMBER" ]; then
+            NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[] | select(.state == "open") | .number')
+          fi
+          for n in $NUMBER; do python3 -I tools/gate/gate.py "$n"; done

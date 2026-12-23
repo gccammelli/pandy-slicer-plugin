@@ -1,0 +1,70 @@
+# Merging and releasing
+
+Nobody has to approve an engine update, so nothing here relies on anyone remembering the rules. GitHub refuses a merge
+or a release until scripts have found proof that every check ran. Missing, damaged or outdated proof refuses.
+
+## What a pull request must prove
+
+The `merge-gate` status compares the pull request with main and works out what it needs:
+
+| The change | Needs |
+|---|---|
+| Anything | `unit-tests` passes, the branch contains the newest main, every review thread is resolved |
+| Anything but a version bump | two reviews by different models with nothing left to fix, and a finished CodeRabbit review, all of the exact commit |
+| Anything that goes into the app | both engines sliced on a phone, in one build of exactly these app files |
+| An engine, its version or its build scripts | the full comparison with the official build. Shared engine code: both engines |
+| Printers or settings disappear from `catalog.json` | the label `maintainer-approved` |
+| Work from someone else's account or fork | the label `maintainer-approved` |
+
+A path the gate doesn't know counts as part of the app. A CodeRabbit check that is green because the review was skipped
+or rate-limited doesn't count: wait, then comment `@coderabbitai review`.
+
+Bambu Studio's own output varies between runs. Its engine therefore slices the suite ten times, each compared with
+twenty official outputs, and every case must match at least once. A case that never did gets one larger round (forty
+against eighty). Every run is kept and counted, so repeating the command can't fish for a match. A case that never
+matches may only differ if `known-differences.json` gives the reason:
+
+    {"bambu 02.09.02.65": {"<case id>": "why this difference is harmless, and how that was measured"}}
+
+Lost settings, refused slices and failed safety checks can't be excused that way.
+
+## Producing the proof
+
+In a clean checkout of the pull request's newest commit, with the engines built:
+
+    python3 tools/gate/evidence.py catalog                       # app or engine changed: commit the result if it did
+    python3 tools/gate/evidence.py parity PR --engine orca       # and bambu, as needed
+    python3 tools/gate/evidence.py phone PR --serial SERIAL
+    python3 tools/gate/evidence.py review PR [--answers FILE]    # answer wrong findings; the reviewer decides
+    python3 tools/gate/evidence.py status PR                     # what is still missing
+
+Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
+valid until the files they cover change.
+
+## Releasing
+
+1. Merge a pull request that only raises `versionCode` and `versionName`. It needs no new tests.
+2. On the machine with the signing key: `PANDY_KEYSTORE=… PANDY_KEYSTORE_PASSWORD=… python3 tools/gate/release.py draft --notes FILE`
+3. `gh workflow run release.yml -f version=X.Y.Z`
+
+The workflow publishes only if every commit since the last release passed the gate, main's protection is still on, the
+APK has the release key, name and version, and its engines are byte for byte the ones tested on the phone.
+
+## GitHub settings this depends on
+
+- main: changes through pull requests only, squash only, threads resolved, `merge-gate` and `unit-tests` required from
+  GitHub Actions, branch up to date, no bypass for anyone.
+- `v*` tags: only a deploy key creates them. Its private half is the secret `RELEASE_KEY` of the `release` environment,
+  which only main's workflows may use. Nobody changes or deletes a tag.
+
+`guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding the
+`maintainer-approved` label or going around the workflow.
+
+## What this can't prove
+
+- The records come from the maintainer's account. A script writes them, but whoever holds that account could forge one.
+- A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
+- The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
+- Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
+- The phone test shows which engine files ran. That they were built from this source rests on the version in their
+  G-code and on the comparison, and the release's own app code isn't compared with a rebuild.

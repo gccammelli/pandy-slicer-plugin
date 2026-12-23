@@ -1,0 +1,41 @@
+# The only way to publish: checks the draft release against the evidence, then tags main and publishes it
+# (tools/gate/README.md). The tag ruleset lets nobody else create v* tags.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, such as 0.1.6
+        required: true
+      check_only:
+        description: Only say whether it could be published
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release # only main may use it; it holds the key that may create v* tags
+    timeout-minutes: 20
+    permissions:
+      contents: write # the release
+      issues: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          VERSION: ${{ inputs.version }}
+          CHECK_ONLY: ${{ inputs.check_only && '--check-only' || '' }}
+        run: python3 -I tools/gate/release.py publish $CHECK_ONLY -- "$VERSION"

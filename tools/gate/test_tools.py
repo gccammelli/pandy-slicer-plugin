@@ -1,0 +1,179 @@
+"""The scripts around the gate: what counts as a review, as a comparison, as the tested APK, and what the guard stops."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import evidence
+import gate
+import release
+
+
+class ReviewTest(unittest.TestCase):
+    def test_a_verdict_is_read(self):
+        text = 'talk\n\x1b[0mVERDICT-n1 {"findings": [{"file": "a", "problem": "breaks", "must_fix": true}]}\n'
+        self.assertEqual("breaks", evidence.verdict(text, "n1")[0]["problem"])
+        self.assertEqual([], evidence.verdict('VERDICT-n1 {"findings": []}', "n1"))
+
+    def test_anything_else_is_no_review(self):
+        good = 'VERDICT-n1 {"findings": []}'
+        for text in ("", "Looks good to me", good.replace("n1", "n2"), good + "\n" + good, 'VERDICT-n1 {"findings": "none"}', "VERDICT-n1 {}",
+                     'VERDICT-n1 {"findings": [{"problem": "x"}]}', 'VERDICT-n1 {"findings": [{"must_fix": false}]}', "VERDICT-n1 {broken}"):
+            with self.subTest(text), self.assertRaises((ValueError, KeyError, TypeError)):
+                evidence.verdict(text, "n1")
+
+
+class PublicTest(unittest.TestCase):
+    def test_comments_name_no_folder_or_private_term(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, ROOT=Path("/home/someone/repo"), PRIVATE_TERMS=Path(tmp) / "terms"), \
+                mock.patch.object(Path, "home", return_value=Path("/home/someone")):
+            self.assertEqual("see app/A.kt and ~/x", evidence.public("see /home/someone/repo/app/A.kt and /home/someone/x"))
+            evidence.PRIVATE_TERMS.write_text("# people\n\\bsecretname\\b\n")
+            with self.assertRaises(SystemExit):
+                evidence.public("by SecretName")
+
+    def test_reviewers_run_apart_from_a_running_opencode(self):
+        self.assertIn('"--standalone"', (HERE / "evidence.py").read_text())
+
+
+class ParityTest(unittest.TestCase):
+    def row(self, status="FAIL", sliced=True, errors=(), **more):
+        side = {"sliced": sliced, "profile_errors": list(errors)}
+        return {"status": status, "reference": {"sliced": True, "profile_errors": []}, "candidate": side, "compare": {"x": 1}, **more}
+
+    def test_rows(self):
+        self.assertEqual("same", evidence.row_result(self.row("pass-matches-reference-variant")))
+        self.assertEqual("differs", evidence.row_result(self.row()))
+        for bad in (self.row(sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
+            self.assertEqual("failed", evidence.row_result(bad))
+
+    def comparisons(self, outcomes, inputs="i"):
+        """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
+        calls = []
+
+        def fake(*command, cwd):
+            suite, name = command[command.index("--suite") + 1], command[command.index("--name") + 1]
+            wanted = suite[5:].split(",") if suite.startswith("case:") else list(outcomes)
+            out = self.root / "build/equiv" / name
+            out.mkdir(parents=True)
+            rows = [{**self.row("pass" if outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
+            (out / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            (out / "run.json").write_text('{"reference": {"image_id": "x"}}')
+            calls.append(suite)
+
+        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake):
+            return (*evidence.bambu_parity(inputs, "b"), calls)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def test_one_match_in_ten_runs_is_enough(self):
+        cases, _, extra, calls = self.comparisons({"a": lambda n: True, "b": lambda n: n == 9})
+        self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
+
+    def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):
+        never = {"a": lambda n: True, "b": lambda n: False}
+        cases, _, extra, calls = self.comparisons(never)
+        self.assertEqual(("differs", 50, "case:b"), (cases["b"], len(calls), calls[-1]))
+        self.assertEqual(50, extra["counts"]["b"]["differs"])
+        self.assertEqual([], self.comparisons(never)[3], "the same engine can't be tried again")
+        self.assertEqual(50, len(self.comparisons(never, "another engine")[3]))
+
+    def test_one_failure_outweighs_every_match(self):
+        self.assertEqual("failed", evidence.result_of({"same": 9, "differs": 0, "failed": 1}))
+
+
+class ApkTest(unittest.TestCase):
+    CERTS = f"Signer #1 certificate SHA-256 digest: {release.CERTIFICATE}\n"
+    BADGING = f"package: name='{release.PACKAGE}' versionCode='7' versionName='0.1.6' compileSdkVersion='37'\n"
+
+    def problems(self, certs=CERTS, badging=BADGING, files={"lib": "1"}, tested=({"lib": "1"}, {"lib": "1"})):
+        return release.apk_problems(certs, badging, files, list(tested), 7, "0.1.6")
+
+    def test_only_the_tested_release_passes(self):
+        self.assertEqual([], self.problems())
+        for change in ({"certs": ""}, {"certs": self.CERTS.replace("3", "4")}, {"certs": self.CERTS + self.CERTS.replace("3", "4")},
+                       {"badging": self.BADGING.replace("'7'", "'6'")}, {"badging": self.BADGING.replace("slicer'", "slicer.testbed'")},
+                       {"badging": self.BADGING + "application-debuggable\n"}, {"files": {"lib": "2"}}, {"files": {}}, {"tested": ()},
+                       {"tested": ({"lib": "1"}, {"lib": "2"})}):
+            with self.subTest(change):
+                self.assertTrue(self.problems(**change))
+
+    def test_files_and_catalog_of_an_apk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            layout = json.dumps({"process": [{"groups": [{"options": ["wall_loops"]}]}], "filament": []})
+            with zipfile.ZipFile(apk, "w") as z:
+                for archive, profiles in (("engine-resources", "resources/profiles/BBL.json"), ("orca-resources", "pandy/editor/profiles/BBL.json")):
+                    inner = Path(tmp) / "inner.zip"
+                    with zipfile.ZipFile(inner, "w") as i:
+                        i.writestr(profiles, '{"machine_list": [{"name": "X1", "sub_path": "machine/X1.json"}, {"name": "base", "sub_path": "machine/base.json"}]}')
+                        i.writestr(profiles.replace(".json", "/machine/X1.json"), '{"instantiation": "true"}')
+                        i.writestr(profiles.replace(".json", "/machine/base.json"), '{"instantiation": "false"}')
+                        i.writestr("pandy/layout.json", layout)
+                    z.write(inner, f"assets/{archive}.zip")
+                z.writestr("lib/arm64-v8a/a.so", "x")
+                z.writestr("assets/dexopt/baseline.prof", "x")
+                z.writestr("classes.dex", "x")
+            self.assertEqual({"assets/engine-resources.zip", "assets/orca-resources.zip", "lib/arm64-v8a/a.so"}, set(gate.apk_files(apk)))
+            self.assertEqual(["printer X1", "process setting wall_loops"], gate.apk_catalog(apk)["orca"])
+
+    def test_missing_protection_is_noticed(self):
+        checks = [{"context": c, "integration_id": release.ACTIONS_APP} for c in ("merge-gate", "unit-tests")]
+        rules = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": checks, "strict_required_status_checks_policy": True}}]
+        self.assertEqual([], release.protection_problems(rules))
+        self.assertTrue(release.protection_problems(rules[:1]))
+        self.assertTrue(release.protection_problems(rules[1:]))
+        for spoil in ([checks[0]], [checks[1]], [{**c, "integration_id": None} for c in checks]):
+            self.assertTrue(release.protection_problems([rules[0], {**rules[1], "parameters": {**rules[1]["parameters"], "required_status_checks": spoil}}]))
+
+
+class GuardTest(unittest.TestCase):
+    REPO = "gccammelli/pandy-slicer-plugin"
+
+    def blocked(self, command, cwd="/tmp"):
+        event = json.dumps({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}})
+        return subprocess.run([sys.executable, str(HERE / "guard.py")], input=event, text=True, capture_output=True).returncode == 2
+
+    def test_ways_around_the_gate_are_stopped(self):
+        for command in (f"gh api -X PUT repos/{self.REPO}/rulesets/30230680 --input x.json", f"gh api --method DELETE repos/{self.REPO}/rulesets/1",
+                        f"gh api repos/{self.REPO}/rulesets -f name=x", f"gh api repos/{self.REPO}/rulesets/1 --input x",
+                        f"gh workflow disable merge-gate.yml --repo {self.REPO}", f"gh release create v0.1.6 a.apk --repo {self.REPO}",
+                        f"gh release edit v0.1.6 --draft=false -R {self.REPO}", f"gh pr merge 5 --admin --squash -R {self.REPO}",
+                        "cd pandy-slicer-plugin && git push origin v0.1.6", "cd ~/projects/pandy-slicer-plugin && gh pr edit 4 --add-label maintainer-approved"):
+            with self.subTest(command):
+                self.assertTrue(self.blocked(command))
+
+    def test_a_checkout_is_known_by_its_origin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, repo in (("ours", self.REPO), ("other", "gccammelli/pandy")):
+                subprocess.run(["git", "init", "-q", f"{tmp}/{name}"], check=True)
+                subprocess.run(["git", "-C", f"{tmp}/{name}", "remote", "add", "origin", f"https://github.com/{repo}.git"], check=True)
+            for push in ("git push origin v0.1.6", "git -c credential.helper= push -q origin HEAD:main v0.1.6", "git push origin HEAD:refs/tags/v0.1.6",
+                         "git push \\\n origin v0.1.6", "git push --follow-tags"):
+                with self.subTest(push):
+                    self.assertTrue(self.blocked(push, f"{tmp}/ours"))
+                    self.assertFalse(self.blocked(push, f"{tmp}/other"))
+                    self.assertTrue(self.blocked(f"cd {tmp}/ours && {push}"))
+                    self.assertFalse(self.blocked(f"cd ../other && {push}", f"{tmp}/ours"))
+            self.assertTrue(self.blocked(f"git -C {tmp}/ours push origin v0.1.6"))
+            self.assertFalse(self.blocked("git push origin ci/merge-gate", f"{tmp}/ours"))
+
+    def test_ordinary_work_is_not(self):
+        for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",
+                        f"gh release create v0.1.6 a.apk --draft --repo {self.REPO}", f"gh release view v0.1.5 --repo {self.REPO}",
+                        f"gh workflow run release.yml --repo {self.REPO} -f version=0.1.6", "gh api -X PUT repos/gccammelli/pandy/rulesets/1", "ls"):
+            with self.subTest(command):
+                self.assertFalse(self.blocked(command))
+
+
+if __name__ == "__main__":
+    unittest.main()

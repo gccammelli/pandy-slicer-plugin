@@ -159,6 +159,8 @@ def publish(args):
     drafts = [r for r in gate.pages(f"repos/{REPO}/releases") if r["draft"] and r["tag_name"] == f"v{name}"]
     if len(drafts) != 1 or [a["name"] for a in drafts[0]["assets"]] != [ASSET]:
         raise gate.Refused("; ".join([*problems, f"there must be one draft release v{name} holding only {ASSET}"]))
+    if drafts[0]["target_commitish"] != commit:
+        problems.append("the draft was built from another commit; delete it and make a new one")
     with tempfile.TemporaryDirectory() as tmp:
         apk = Path(tmp) / ASSET
         with apk.open("wb") as f:

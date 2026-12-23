@@ -187,6 +187,11 @@ class ParityTest(unittest.TestCase):
             self.assertFalse(evidence.unsafe(self.root / "ok", row, image), "levelling is missing in both")
             self.assertTrue(evidence.unsafe(self.root / "hot", row, image))
 
+    def test_no_gcode_has_no_version(self):
+        broken = self.root / "broken.3mf"
+        broken.write_text("x")
+        self.assertEqual(["unknown"] * 2, [evidence.generator(self.root / "missing.3mf"), evidence.generator(broken)])
+
     def test_the_engine_is_compared_as_the_app_ships_it(self):
         strip = self.root / "ndk/{}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
         for version in ("9.1.2", "27.0.1"):

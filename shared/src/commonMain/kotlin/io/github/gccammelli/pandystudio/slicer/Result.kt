@@ -13,7 +13,10 @@ data class SliceOutcome(val returnCode: Int, val message: String) {
     companion object {
         fun parse(text: String?): SliceOutcome? = runCatching {
             val o = Json.parseToJsonElement(text ?: return null).jsonObject
-            SliceOutcome(o["return_code"]?.jsonPrimitive?.intOrNull ?: -1, o["error_string"]?.jsonPrimitive?.content ?: "")
+            val code = o["return_code"]?.jsonPrimitive?.intOrNull ?: -1
+            // "Failed slicing the model. Please verify …" says nothing; the refused plate's own message does.
+            val reason = if (code != 0) SliceWarnings.refusal(text) else null
+            SliceOutcome(code, reason ?: o["error_string"]?.jsonPrimitive?.content ?: "")
         }.getOrNull()
     }
 }

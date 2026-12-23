@@ -46,6 +46,11 @@ build can't stand in for it. The phone needs both engines, so keep one checkout 
 For someone else's pull request, read the change first, then run main's copy of these tools on it with
 `PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved that commit, because its code would run with this account.
 
+`review --model` picks the reviewers. `agy/gemini-4-neon-high` is Gemini on an Antigravity plan. agy's own sandbox lets a model
+write files, run commands and go online, so `confined.py` runs it in a container (it needs Docker and the image named there): no
+network but a proxy to four Google hosts, no privileges, a read-only disk, and an agent that can only read the review copy. It
+never uses paid credits or the last 5% of the weekly quota. If any part of this fails, there is no review.
+
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
 
@@ -75,6 +80,8 @@ APK has the release key, name and version, and its engines are byte for byte the
 - A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
 - The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
+- agy needs its sign-in data in the container's memory and `www.googleapis.com`, which serves other Google services too. Its
+  tools can reach neither, an answer with a piece of that data is thrown away, and it reviews only the maintainer's own work.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
 - The phone test builds the engines and shows which files ran, but a build reuses what its tools consider unchanged, and
   the release's own app code isn't compared with a rebuild.

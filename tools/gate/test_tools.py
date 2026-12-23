@@ -1,4 +1,5 @@
 """The scripts around the gate: what counts as a review, as a comparison, as the tested APK, and what the guard stops."""
+import base64
 import contextlib
 import hashlib
 import json
@@ -13,6 +14,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import confined
 import evidence
 import gate
 import release
@@ -57,7 +59,7 @@ class ReviewTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), mock.patch.object(evidence, "run", side_effect=opencode):
-            for path in ("a.txt", "local.properties", ".opencode/plugin/x.js", "sub/opencode.json", "AGENTS.md", "sub/CLAUDE.md", ".claude/skills/x/SKILL.md"):
+            for path in ("a.txt", "local.properties", ".opencode/plugin/x.js", "sub/opencode.json", "AGENTS.md", "sub/CLAUDE.md", ".claude/skills/x/SKILL.md", "GEMINI.md", ".gemini/config.json"):
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
                 Path(path).write_text("x")
             Path(".gitignore").write_text("local.properties\n")
@@ -93,6 +95,82 @@ class PublicTest(unittest.TestCase):
 
     def test_reviewers_run_apart_from_a_running_opencode(self):
         self.assertIn('"--standalone"', (HERE / "evidence.py").read_text())
+
+
+class ConfinedTest(unittest.TestCase):
+    SECRET = "s3cr3t-Value_0123456789abcdef"
+    GOOD = json.dumps({"status": "SUCCESS", "response": "fine"})
+
+    def ask(self, stdout=GOOD, code=0, left=50, ready=True, sign_in=None, error=None):
+        """confined.ask() with sudo, docker and agy replaced. Returns the answer and the commands."""
+        commands = []
+
+        class Proxy:
+            def __init__(self, command, **_):
+                commands.append(command)
+                if ready:
+                    Path(command[command.index("-v", command.index("-v") + 1) + 1].split(":")[0], "proxy.sock").touch()
+
+            def wait(self, _):
+                pass
+
+        def run(command, **kw):
+            commands.append((*command, kw.get("input", "")))
+            if error and "inside" in command:
+                raise error
+            return subprocess.CompletedProcess(command, code, stdout, "")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), weekly_left=lambda: left), \
+                mock.patch.multiple(confined.subprocess, run=run, Popen=Proxy), mock.patch.object(confined.time, "sleep"):
+            Path(tmp, "token").write_text(sign_in or json.dumps({"token": {"access_token": self.SECRET}}))
+            return confined.ask("m", "p", Path("/copy")), commands
+
+    def test_the_container_is_locked(self):
+        said, (proxy, inside, removed) = self.ask()
+        self.assertEqual("fine", said)
+        for command in (proxy, inside):
+            self.assertLessEqual({"--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--pull=never", "--user"}, set(command))
+            self.assertTrue(all(m.endswith(":ro") for m in command if ":/" in m and not m.startswith("/home/r") and not m.endswith(":/run/px")), "nothing but the proxy's folder can be written")
+        self.assertIn("--network=none", inside)
+        self.assertIn("/copy:/work:ro", inside)
+        self.assertNotIn(self.SECRET, " ".join(map(str, inside[:-1])))
+        self.assertEqual("rm", removed[3])
+        self.assertIs(False, confined.SETTINGS["useG1Credits"])
+        self.assertLessEqual({"command(*)", "write_file(*)", "read_url(*)", "read_file(/home)"}, set(confined.SETTINGS["permissions"]["deny"]))
+        self.assertEqual(1, confined.AGENT.count("\n  - "), "reading is its only tool")
+
+    def test_any_failure_is_no_review(self):
+        for change in ({"ready": False}, {"code": 1}, {"left": confined.KEEP}, {"stdout": "no json"}, {"stdout": "{}"}, {"sign_in": "{}"}, {"error": OSError()},
+                       {"error": subprocess.TimeoutExpired("x", 1)}, {"stdout": json.dumps({"status": "ERROR", "response": "x"})},
+                       {"stdout": json.dumps({"status": "SUCCESS", "response": f"it is {self.SECRET[5:20]}"})}):
+            with self.subTest(change), self.assertRaises(confined.NoReview):
+                self.ask(**change)
+
+    def test_sign_in_data_is_found_in_disguise(self):
+        secret, raw = confined.pieces(json.dumps({"t": self.SECRET})), self.SECRET.encode()
+        encoded = base64.b64encode(b"x" + raw).decode()
+        for text in (self.SECRET, " ".join(self.SECRET), self.SECRET[::-1], raw.hex(), encoded, encoded[:18] + "\n" + encoded[18:], base64.urlsafe_b64encode(raw).decode()):
+            with self.subTest(text):
+                self.assertTrue(confined.leaks(f"so: {text} end", secret))
+        self.assertFalse(confined.leaks((HERE / "evidence.py").read_text(), secret))
+
+    def test_the_proxy_leads_to_the_listed_hosts_only(self):
+        self.assertEqual("www.googleapis.com", confined.allowed(b"CONNECT www.googleapis.com:443 HTTP/1.1\r\n\r\n"))
+        for request in ("CONNECT example.com:443", "CONNECT www.googleapis.com:80", "CONNECT gmail.googleapis.com:443", "CONNECT www.googleapis.com.example.com:443",
+                        "CONNECT 192.0.2.1:443", "GET http://www.googleapis.com/", "CONNECT", ""):
+            with self.subTest(request):
+                self.assertIsNone(confined.allowed(f"{request} HTTP/1.1\r\n\r\n".encode()))
+
+    def test_agy_reviews_only_the_maintainers_work_and_never_runs_unconfined(self):
+        with mock.patch.multiple(evidence, copy_for_review=lambda copy: copy.mkdir(), run=mock.DEFAULT) as ran, tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(confined, "ask", side_effect=confined.NoReview("broken")):
+            self.assertEqual("broken", evidence.ask("agy/m", "p", b"d", Path(tmp, "said.txt")))
+            ran["run"].assert_not_called()
+        pr = {"user": {"login": "someone"}, "head": {"sha": "a", "repo": None}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
+        with mock.patch.object(evidence, "checkout_of", return_value=pr), mock.patch.object(gate, "git", return_value=b"x"), \
+                mock.patch.object(evidence, "ask") as asked, self.assertRaises(SystemExit):
+            evidence.review(mock.Mock(number=1, model=["agy/m"], answers=None))
+        asked.assert_not_called()
 
 
 class BuildTest(unittest.TestCase):

@@ -49,7 +49,8 @@ For someone else's pull request, read the change first, then run main's copy of 
 `review --model` picks the reviewers. The `agy/` ones are Gemini and Claude on an Antigravity plan. agy's own sandbox lets a model
 write files, run commands and go online, so `confined.py` runs it in a container (it needs Docker and the image named there): no
 network but a proxy to four Google hosts, no privileges, a read-only disk, and an agent that can only read the review copy. It
-never uses paid credits or the last 5% of the weekly quota. If any part of this fails, there is no review.
+never uses paid credits or the last 5% of the weekly quota, and doesn't start with less than half of the five-hour quota.
+If any part of this fails, there is no review.
 
 A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge
 them doesn't count, so nobody can ask until the answer suits them.

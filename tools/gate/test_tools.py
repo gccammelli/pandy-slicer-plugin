@@ -166,7 +166,7 @@ class ConfinedTest(unittest.TestCase):
     SECRET = "s3cr3t-Value_0123456789abcdef"
     GOOD = json.dumps({"status": "SUCCESS", "response": "fine"})
 
-    def ask(self, stdout=GOOD, code=0, left=50, ready=True, sign_in=None, error=None):
+    def ask(self, stdout=GOOD, code=0, left=(50, 50), ready=True, sign_in=None, error=None):
         """confined.ask() with sudo, docker and agy replaced. Returns the answer and the commands."""
         commands = []
 
@@ -185,7 +185,7 @@ class ConfinedTest(unittest.TestCase):
                 raise error
             return subprocess.CompletedProcess(command, code, stdout, "")
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), weekly_left=lambda _: left), \
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), quota_left=lambda _: left), \
                 mock.patch.multiple(confined.subprocess, run=run, Popen=Proxy), mock.patch.object(confined.time, "sleep"):
             Path(tmp, "token").write_text(sign_in or json.dumps({"token": {"access_token": self.SECRET}}))
             return confined.ask("m", "p", Path("/copy")), commands
@@ -205,17 +205,17 @@ class ConfinedTest(unittest.TestCase):
         self.assertEqual(1, confined.AGENT.count("\n  - "), "reading is its only tool")
 
     def test_any_failure_is_no_review(self):
-        for change in ({"ready": False}, {"code": 1}, {"left": confined.KEEP}, {"stdout": "no json"}, {"stdout": "{}"}, {"sign_in": "{}"}, {"error": OSError()},
+        for change in ({"ready": False}, {"code": 1}, {"left": (confined.KEEP, 100)}, {"left": (100, confined.ENOUGH - 1)}, {"stdout": "no json"}, {"stdout": "{}"}, {"sign_in": "{}"}, {"error": OSError()},
                        {"error": subprocess.TimeoutExpired("x", 1)}, {"stdout": json.dumps({"status": "ERROR", "response": "x"})},
                        {"stdout": json.dumps({"status": "SUCCESS", "response": f"it is {self.SECRET[5:20]}"})}):
             with self.subTest(change), self.assertRaises(confined.NoReview):
                 self.ask(**change)
 
     def test_each_model_has_its_makers_quota(self):
-        said = "Gemini Models\tWeekly Limit Remaining\t10%\tx\nGemini Models\tFive Hour Limit Remaining\t99%\tx\nClaude and GPT models\tWeekly Limit Remaining\t70%\tx\n"
-        for text, model, left in ((said, "gemini-4-neon-high", 10), (said, "claude-opus-5-5-high", 70), ("", "claude-opus-5-5-high", 0)):
+        said = "Gemini Models\tWeekly Limit Remaining\t10%\tx\nGemini Models\tFive Hour Limit Remaining\t99%\tx\nClaude and GPT models\tWeekly Limit Remaining\t70%\tx\nClaude and GPT models\tFive Hour Limit Remaining\t18%\tx\n"
+        for text, model, left in ((said, "gemini-4-neon-high", (10, 99)), (said, "claude-opus-5-5-high", (70, 18)), ("", "claude-opus-5-5-high", (0, 0))):
             with mock.patch.object(confined.subprocess, "run", return_value=subprocess.CompletedProcess((), 0, text)):
-                self.assertEqual(left, confined.weekly_left(model))
+                self.assertEqual(left, confined.quota_left(model))
         self.assertEqual(1, sum("claude" in m for m in evidence.MODELS + evidence.OTHER_MODELS), "two by Claude could otherwise be the two reviews")
 
     def test_sign_in_data_is_found_in_disguise(self):

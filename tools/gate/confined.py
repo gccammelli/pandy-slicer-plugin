@@ -21,7 +21,8 @@ AGY = Path.home() / ".local/bin/agy"
 SIGN_IN = Path.home() / ".gemini/antigravity-cli/antigravity-oauth-token"
 IMAGE = "python@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1"  # python:3.12-slim; by digest, because it holds the sign-in data
 HOSTS = ("oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "www.googleapis.com")
-KEEP = 5  # percent of the weekly quota that is never used here; a review takes one or two
+KEEP = 5  # percent of the weekly quota that is never used here
+ENOUGH = 50  # percent of the five-hour quota a review may take: one that breaks off has used it for nothing
 LOCKED = ("run", "--rm", "--pull=never", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--log-driver=none", "--pids-limit=512")
 # Denied by name: what agy would have to ask about ends the run, and denying / would deny /work as well.
 ELSEWHERE = "bin boot box.py dev etc home lib lib64 media mnt opt proc root run sbin srv sys tmp usr var".split()
@@ -71,12 +72,12 @@ def leaks(text: str, secret: set) -> bool:
     return any(p in form for form in forms for p in wanted)
 
 
-def weekly_left(model: str) -> int:
-    """Percent; each maker's models share a quota of their own."""
+def quota_left(model: str) -> tuple:
+    """Percent of the weekly and of the five-hour quota; each maker's models share their own."""
     group = "Gemini Models" if model.startswith("gemini-") else "Claude and GPT models"
     said = subprocess.run([str(AGY), "usage"], capture_output=True, text=True, timeout=120).stdout
-    found = re.search(rf"(?m)^{group}\s+Weekly Limit Remaining\s+(\d+)%", said)
-    return int(found[1]) if found else 0
+    found = [re.search(rf"(?m)^{group}\s+{limit} Limit Remaining\s+(\d+)%", said) for limit in ("Weekly", "Five Hour")]
+    return tuple(int(f[1]) if f else 0 for f in found)
 
 
 def ask(model: str, prompt: str, folder: Path, timeout: int = 1800) -> str:
@@ -88,8 +89,9 @@ def ask(model: str, prompt: str, folder: Path, timeout: int = 1800) -> str:
 
 
 def answer(model: str, prompt: str, folder: Path, timeout: int) -> str:
-    if (left := weekly_left(model)) <= KEEP + 1:
-        raise NoReview(f"{left}% of the weekly quota is left")
+    week, hours = quota_left(model)
+    if week <= KEEP + 1 or hours < ENOUGH:
+        raise NoReview(f"{week}% of the weekly and {hours}% of the five-hour quota is left")
     sign_in = SIGN_IN.read_text()
     secret, name, user = pieces(sign_in), f"pandy-review-{secrets.token_hex(4)}", f"{os.getuid()}:{os.getgid()}"
     run = ("sudo", "-n", "docker", *LOCKED, "--user", user, "-v", f"{Path(__file__).resolve()}:/box.py:ro")

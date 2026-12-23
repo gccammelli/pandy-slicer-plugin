@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 python3 "$ROOT/engine/orca/checkout.py"
 sudo -n docker run --rm -u "$(id -u):$(id -g)" \
   -e CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-2}" -e ARCH="$ARCH" -e GIT_CEILING_DIRECTORIES=/repo/build \
-  -v "$ROOT:/repo" -w /repo pandy-orca-build bash -euc '
+  -v "$ROOT:/repo" -w /repo "${ORCA_IMAGE:-pandy-orca-build}" bash -euc '
     export PATH=/repo/engine/orca:$PATH
     export CC=clang-18 CXX=clang++-18
     extra=()
@@ -21,7 +21,7 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" \
     cmake -S third_party/orcaslicer/deps -B "$B" -G Ninja \
       -DDESTDIR=/repo/$B/destdir -DDEP_DOWNLOAD_DIR=/repo/build/orca/downloads \
       -DSLIC3R_CAD=OFF "${extra[@]}"
-    targets=$(ninja -C "$B" -t targets all | cut -d: -f1 | grep -E "^dep_(Boost|TBB|Cereal|Draco|NLopt|libnoise|OpenVDB|OpenCV|Eigen|CGAL|Qhull|OCCT|Assimp|GMP|MPFR|PNG|ZLIB|FREETYPE|OpenSSL|CURL|JPEG|wxWidgets)$")
+    targets=$(ninja -C "$B" -t targets all | cut -d: -f1 | grep -E "^dep_(Boost|TBB|Cereal|Draco|NLopt|libnoise|OpenVDB|OpenCV|Eigen|CGAL|Qhull|OCCT|Assimp|GMP|MPFR|PNG|ZLIB|FREETYPE|OpenSSL|CURL|JPEG|EXPAT|wxWidgets)$")
     if [[ $ARCH == aarch64 ]]; then
       targets=$(printf "%s\n" "$targets" | grep -Ev "^dep_(OpenSSL|CURL)$")
     fi

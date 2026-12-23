@@ -151,7 +151,8 @@ def publish(args):
         problems += gate.phone_problems(phones.get(engine), engine, versions[engine], need["catalog"].get(engine))
     for engine in need["parity"]:
         same = [r for r in found if r.get("engine_inputs") == gate.engine_digest(commit, engine)]
-        problems += gate.parity_problems(gate.latest(same, "parity", "engine").get(engine), engine, versions[engine], gate.known_differences(commit, engine, versions[engine]))
+        record = gate.latest(same, "parity", "engine").get(engine)
+        problems += gate.parity_problems(record, engine, versions[engine], gate.known_differences(commit, engine, versions[engine])) + gate.other_binary(phones.get(engine), record, engine)
 
     drafts = [r for r in gate.pages(f"repos/{REPO}/releases") if r["draft"] and r["tag_name"] == f"v{name}"]
     if len(drafts) != 1 or [a["name"] for a in drafts[0]["assets"]] != [ASSET]:

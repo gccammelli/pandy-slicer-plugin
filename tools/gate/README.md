@@ -21,7 +21,8 @@ or rate-limited doesn't count: wait, then comment `@coderabbitai review`.
 
 Bambu Studio's own output varies between runs, because its floating-shell detection reads memory it has already freed.
 With that setting off it repeats itself, so there (`smoke-stable`) its engine must give the official G-code byte for byte
-in five of five runs, without exceptions. With the default settings the engine slices the suite ten times, each compared
+in five of five runs, without exceptions. The build for phones must do so too: its arithmetic can round differently, so a
+match on a PC says nothing about it. It is emulated on the PC, and the app must contain exactly that file, without its debug symbols. With the default settings the engine slices the suite ten times, each compared
 with twenty official outputs, and every case must match at least once. A case that never did gets one larger round (forty
 against eighty). Every run is kept and counted, so repeating the command can't fish for a match. A case that never
 matches may only differ if `known-differences.json` gives the reason:

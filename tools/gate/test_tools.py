@@ -130,16 +130,19 @@ class ParityTest(unittest.TestCase):
         for bad in (self.row(sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
             self.assertEqual("failed", evidence.row_result(bad))
 
-    def comparisons(self, outcomes, inputs="i", unsafe=()):
+    def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass"):
         """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
         calls = []
 
-        def fake(*command, cwd):
+        def fake(*command, cwd=None, env=None):
+            if "run.py" not in command:
+                return subprocess.CompletedProcess(command, 0)
             suite, name = command[command.index("--suite") + 1], command[command.index("--name") + 1]
             wanted = suite[5:].split(",") if suite.startswith("case:") else list(outcomes)
             out = self.root / "build/equiv" / name
             out.mkdir(parents=True)
-            rows = [{**self.row("pass" if suite == evidence.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
+            on_arm = command[command.index("--candidate") + 1] == "aarch64"
+            rows = [{**self.row(arm if on_arm else "pass" if suite == evidence.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
             (out / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
             (out / "run.json").write_text('{"reference": {"image_id": "x"}}')
             if suite != evidence.STABLE:
@@ -156,6 +159,8 @@ class ParityTest(unittest.TestCase):
     def test_one_match_in_ten_runs_is_enough(self):
         cases, _, extra, calls = self.comparisons({"a": lambda n: True, "b": lambda n: n == 9})
         self.assertEqual((5, {"a": "same", "b": "same"}), (extra["stable_runs"], extra["stable"]))
+        self.assertEqual({"a": "same", "b": "same"}, extra["arm"])
+        self.assertEqual("differs", self.comparisons({"a": lambda n: True}, "arm rounds differently", arm="FAIL")[2]["arm"]["a"])
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):
@@ -179,6 +184,16 @@ class ParityTest(unittest.TestCase):
         with mock.patch.object(evidence, "ROOT", self.root), mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
             self.assertFalse(evidence.unsafe(self.root / "ok", row, image), "levelling is missing in both")
             self.assertTrue(evidence.unsafe(self.root / "hot", row, image))
+
+    def test_the_engine_is_compared_as_the_app_ships_it(self):
+        strip = self.root / "ndk/{}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+        for version in ("9.1.2", "27.0.1"):
+            tool = Path(str(strip).format(version))
+            tool.parent.mkdir(parents=True)
+            tool.write_text(f'#!/bin/sh\necho {version} > "$3"\n')
+            tool.chmod(0o755)
+        with mock.patch.dict("os.environ", ANDROID_HOME=str(self.root)):
+            self.assertEqual(hashlib.sha256(b"27.0.1\n").hexdigest(), evidence.shipped(self.root / "engine"))
 
     def test_one_failure_outweighs_every_match(self):
         self.assertEqual("failed", evidence.result_of({"same": 9, "differs": 0, "failed": 1}))

@@ -38,6 +38,9 @@ MIN_PARITY_CASES = {"bambu": 31, "orca": 17}
 BAMBU_RUNS, BAMBU_REF_RUNS = 10, 20
 # With floating-shell detection off it repeats itself exactly, and then so must the engine, every time.
 STABLE_RUNS, MIN_STABLE_CASES = 5, 30
+# The engines as the APK carries them. The build for phones can round differently from the one for PCs, so it is compared too.
+LIBRARIES = {"bambu": "lib/arm64-v8a/libpandy_engine.so", "orca": "lib/arm64-v8a/libpandy_orca.so"}
+MIN_ARM_CASES = {"bambu": MIN_STABLE_CASES, "orca": MIN_PARITY_CASES["orca"]}
 CATALOG = "tools/gate/catalog.json"
 # Cases that differ from the official build for a reason, reviewed with the change that adds them.
 KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
@@ -256,10 +259,21 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
         if record.get("stable_runs", 0) < STABLE_RUNS or len(stable) < MIN_STABLE_CASES:
             problems.append(f"bambu needs {STABLE_RUNS} runs of the smoke-stable suite")
         problems += [f"bambu differs from the official build with floating-shell detection off: {name}" for name, result in sorted(stable.items()) if result != "same"]
+    arm = record.get("arm") or {}
+    if len(arm) < MIN_ARM_CASES[engine] or not record.get("arm_sha256"):
+        problems.append(f"the phone build of {engine} was compared on {len(arm)} of {MIN_ARM_CASES[engine]} cases")
+    problems += [f"the phone build of {engine} differs from the official build: {name}" for name, result in sorted(arm.items()) if result != "same"]
     if engine == "orca" and record.get("eigen") is not True:
         problems.append("the eigen-parity test of orca's maths library hasn't passed")
     return problems + [f"{engine} differs from the official build: {name}" for name, result in sorted(cases.items())
                        if not (result == "same" or result == "differs" and name in known)]
+
+
+def other_binary(phone, parity, engine: str) -> list:
+    """The engine that was compared must be the one in the app."""
+    if phone and parity and (phone.get("apk_files") or {}).get(LIBRARIES[engine]) != parity.get("arm_sha256"):
+        return [f"the {engine} engine in the tested app isn't the one that was compared with the official build"]
+    return []
 
 
 def review_problems(found: list, head: str) -> list:
@@ -314,7 +328,8 @@ def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comment
         problems.append("the engines weren't tested in the same app build")
     for engine in need["parity"]:
         same = [r for r in found if r.get("engine_inputs") == engines[engine]]
-        problems += parity_problems(latest(same, "parity", "engine").get(engine), engine, versions[engine], need["known"].get(engine, {}))
+        record = latest(same, "parity", "engine").get(engine)
+        problems += parity_problems(record, engine, versions[engine], need["known"].get(engine, {})) + other_binary(phones.get(engine), record, engine)
     if need["removed"] and APPROVED not in labels:
         problems.append(f"it removes printers or settings and needs the maintainer's approval (label maintainer-approved): {', '.join(need['removed'][:5])}")
     return problems

@@ -190,6 +190,14 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(["orca"], self.need({"engine/orca/b.py": "2"})["parity"])
         self.assertEqual(["bambu", "orca"], self.need({"engine/a.c": "2"})["parity"])
 
+    def test_changes_to_the_comparison_need_it_run_again(self):
+        self.assertEqual(["bambu", "orca"], self.need({"equivalence/pandy_equiv/compare.py": "2"})["parity"])
+
+    def test_only_bambu_is_compared_by_the_equivalence_runner(self):
+        self.assertEqual(["bambu"], self.need({"equivalence/run.py": "2"})["parity"])
+        self.base = gate.git("rev-parse", "HEAD").decode().strip()
+        self.assertEqual([], self.need({"equivalence/tests/test_x.py": "2"})["parity"])
+
     def test_an_engine_version_change_needs_its_comparison(self):
         self.assertEqual(["orca"], self.need({gate.ENGINE_KIND: Path(gate.ENGINE_KIND).read_text().replace('"2.0"', '"2.1"')})["parity"])
 

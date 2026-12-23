@@ -153,7 +153,9 @@ def requirements(base: str, head: str) -> dict:
             parity.add("orca")
         elif path.startswith("engine/"):  # shared start-up code and maths library: both engines
             parity.update(ENGINES)
-        elif path.startswith("equivalence/") and path.endswith(".json"):
+        elif path.startswith("equivalence/pandy_equiv/"):  # what both comparisons are made with
+            parity.update(ENGINES)
+        elif path.startswith("equivalence/") and (path.endswith(".json") or path == "equivalence/run.py"):
             parity.add("bambu")
     return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app else [], "parity": sorted(parity),
             "removed": removed_names(base, head), "known": {e: known_differences(head, e, now[e]) for e in sorted(parity)},

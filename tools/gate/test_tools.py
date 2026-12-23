@@ -1,7 +1,9 @@
 """The scripts around the gate: what counts as a review, as a comparison, as the tested APK, and what the guard stops."""
+import contextlib
 import json
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -35,6 +37,32 @@ class ReviewTest(unittest.TestCase):
                 evidence.checkout_of(1)
             pr["labels"] = [{"name": gate.APPROVED}]
             self.assertEqual(pr, evidence.checkout_of(1))
+
+    def test_a_reviewer_sees_the_committed_files_and_nothing_else(self):
+        seen = {}
+
+        def opencode(*command, cwd, env, stdout, **_):
+            seen.update(files={str(p.relative_to(cwd)) for p in cwd.rglob("*") if p.is_file()}, cwd=cwd, permission=json.loads(env["OPENCODE_CONFIG_CONTENT"])["permission"])
+            stdout.write(f"{cwd}/a.txt breaks")
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), mock.patch.object(evidence, "run", side_effect=opencode):
+            for path in ("a.txt", "local.properties", ".opencode/plugin/x.js", "sub/opencode.json"):
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text("x")
+            Path(".gitignore").write_text("local.properties\n")
+            commit = lambda: subprocess.run("git add -A && git -c user.name=t -c user.email=t@example.com commit -qm x", shell=True, check=True)
+            subprocess.run(["git", "init", "-q"], check=True)
+            commit()
+            self.assertEqual(0, evidence.ask("m", "p", b"d", Path(tmp, "said.txt")))
+            self.assertEqual({"a.txt", ".gitignore", "change.diff"}, seen["files"])
+            self.assertFalse(seen["cwd"].is_relative_to(Path(tmp).resolve()))
+            self.assertEqual(("deny", "deny"), (seen["permission"]["*"], seen["permission"]["external_directory"]))
+            self.assertEqual("a.txt breaks", Path(tmp, "said.txt").read_text())
+            Path("link").symlink_to("/etc/passwd")
+            commit()
+            with self.assertRaises(tarfile.FilterError):
+                evidence.ask("m", "p", b"d", Path(tmp, "said.txt"))
 
     def test_anything_else_is_no_review(self):
         good = 'VERDICT-n1 {"findings": []}'

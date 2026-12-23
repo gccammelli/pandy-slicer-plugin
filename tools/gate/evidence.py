@@ -13,12 +13,15 @@ in ~/.local/state/pandy-gate. Comments are public: nothing about the machine or 
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
+import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -133,6 +136,34 @@ def line(text) -> str:
     return " ".join(str(text).replace("`", "'").replace("<!--", "").split())
 
 
+# Reading the checkout is all a reviewer may do.
+REVIEWER = {"permission": {"*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow", "external_directory": "deny"}}
+
+
+def copy_for_review(target: Path):
+    """The committed files alone. The diff can try to talk a reviewer into reading and sending anything it can reach, so
+    ignored files stay out, links that lead elsewhere are refused, and the change can't bring OpenCode settings of its own."""
+    with tarfile.open(fileobj=io.BytesIO(gate.git("archive", "HEAD"))) as tar:
+        tar.extractall(target, [m for m in tar if not re.search(r"(^|/)(\.opencode|opencode\.jsonc?)(/|$)", m.name)], filter="data")
+
+
+def ask(model: str, prompt: str, diff: bytes, transcript: Path):
+    """Exit code of a reviewer working in a copy outside the repository; --standalone: a running OpenCode service would ignore the permissions."""
+    with tempfile.TemporaryDirectory(prefix="pandy-review-") as tmp:
+        copy, patch = Path(tmp, "checkout").resolve(), Path(tmp, "checkout/change.diff").resolve()
+        copy_for_review(copy)
+        patch.write_bytes(diff)
+        env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps(REVIEWER), OPENCODE_DISABLE_PROJECT_CONFIG="1", PWD=str(copy))
+        try:
+            with transcript.open("w") as f:
+                code = run(OPENCODE, "run", "--standalone", "-m", model, prompt, "-f", patch, cwd=copy, env=env, stdin=subprocess.DEVNULL,
+                           stdout=f, stderr=subprocess.STDOUT, timeout=1800).returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+        transcript.write_text(transcript.read_text(errors="replace").replace(f"{copy}/", ""))
+        return code
+
+
 def review(args):
     pr = checkout_of(args.number)
     gate.git("fetch", "-q", "origin", pr["base"]["ref"])
@@ -144,19 +175,11 @@ def review(args):
     for model in args.model or MODELS:
         record = new_record("review", model=model, base=base, omitted=omitted)
         out, nonce = folder(record, "reviews"), secrets.token_hex(6)
-        patch = out / "change.diff"
-        patch.write_bytes(diff)
         prompt = PROMPT.format(omitted=", ".join(omitted) or "none", nonce=nonce, answers=(
             "The author answers earlier findings below. Check each answer against the code; repeat a finding only if the answer is wrong.\n"
             f"<answers>\n{answers}\n</answers>") if answers else "")
-        # Reading is all a reviewer may do. --standalone: a running OpenCode service would ignore these permissions.
-        env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps({"permission": {"*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow"}}))
         transcript = out / f"{model.split('/')[-1]}-{nonce}.txt"
-        with transcript.open("w") as f:
-            try:
-                code = run(OPENCODE, "run", "--standalone", "-m", model, prompt, "-f", patch, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=1800).returncode
-            except subprocess.TimeoutExpired:
-                code = "timeout"
+        code = ask(model, prompt, diff, transcript)
         try:
             if code != 0:
                 raise ValueError(f"exit {code}")

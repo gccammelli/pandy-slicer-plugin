@@ -12,7 +12,7 @@ The `merge-gate` status compares the pull request with main and works out what i
 | Anything | `unit-tests` passes, the branch contains the newest main, every review thread is resolved |
 | Anything but a version bump | two reviews by different models with nothing left to fix, and a finished CodeRabbit review, all of the exact commit |
 | Anything that goes into the app | both engines sliced on a phone, in one build of exactly these app files |
-| An engine, its version or its build scripts | the full comparison with the official build. Shared engine code: both engines |
+| An engine, its version, its build scripts or the code that compares it | the full comparison with the official build. Shared code: both engines |
 | Printers or settings disappear from `catalog.json` | the label `maintainer-approved` |
 | Work from someone else's account or fork | the label `maintainer-approved` |
 
@@ -70,6 +70,7 @@ APK has the release key, name and version, and its engines are byte for byte the
 - The records come from the maintainer's account. A script writes them, but whoever holds that account could forge one.
 - A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
 - The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
+- Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
 - The phone test shows which engine files ran. That they were built from this source rests on the version in their
   G-code and on the comparison, and the release's own app code isn't compared with a rebuild.

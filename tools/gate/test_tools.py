@@ -76,6 +76,29 @@ class ReviewTest(unittest.TestCase):
             with self.assertRaises(tarfile.FilterError):
                 evidence.ask("m", "p", b"d", Path(tmp, "said.txt"))
 
+    def test_only_the_free_models_are_hurried(self):
+        asked = {}
+
+        def ask(model, prompt, *_):
+            asked[model] = prompt
+            return 1
+
+        def opencode(*command, env, **_):
+            asked[command[4]] += env["OPENCODE_CONFIG_CONTENT"]
+            return subprocess.CompletedProcess(command, 0)
+
+        pr = {"user": {"login": gate.MAINTAINER}, "head": {"sha": "a", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}
+        models = (evidence.MODELS[0], evidence.OTHER_MODELS[0])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, checkout_of=lambda _: pr, new_record=lambda *_, **__: {}, folder=lambda *_: Path(tmp)), \
+                mock.patch.object(gate, "git", return_value=b"x"):
+            with mock.patch.object(evidence, "ask", side_effect=ask), self.assertRaises(SystemExit):
+                evidence.review(mock.Mock(number=1, model=models, answers=None))
+            with mock.patch.multiple(evidence, copy_for_review=lambda copy: copy.mkdir(), run=opencode):
+                for model in models:
+                    evidence.ask(model, "p", b"d", Path(tmp, "said.txt"))
+        self.assertEqual([False, True], ["steps are used up" in asked[m] for m in models])
+        self.assertEqual([False, True], ['"steps": 20' in asked[m] for m in models])
+
     def test_anything_else_is_no_review(self):
         good = 'VERDICT-n1 {"findings": []}'
         for text in ("", "Looks good to me", good.replace("n1", "n2"), good + "\n" + good, 'VERDICT-n1 {"findings": "none"}', "VERDICT-n1 {}",

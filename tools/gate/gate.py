@@ -98,10 +98,19 @@ def app_digest(commit: str) -> str:
     return digest(app_files(commit))
 
 
+def compared(path: str) -> set:
+    """The engines whose comparison with the official build a file is part of; the rest can change without repeating those hours."""
+    if path.startswith("engine/orca/"):
+        return {"orca"}
+    if path.startswith(("engine/", "third_party/", "equivalence/pandy_equiv/")):  # shared start-up code and maths library, and the comparing itself
+        return set(ENGINES)
+    if path.startswith("equivalence/") and (path.endswith(".json") or path == "equivalence/run.py"):
+        return {"bambu"}
+    return set()
+
+
 def engine_digest(commit: str, engine: str) -> str:
-    """What the comparison with the official build depends on; app code can change without repeating those hours."""
-    return digest({p: v for p, v in tree(commit).items() if in_app(p) and p.startswith(("engine/", "equivalence/", "third_party/"))
-                   and not (engine == "bambu" and p.startswith("engine/orca/"))})
+    return digest({p: v for p, v in app_files(commit).items() if engine in compared(p)})
 
 
 def engine_versions(commit: str) -> dict:
@@ -155,16 +164,7 @@ def requirements(base: str, head: str) -> dict:
     old, new = app_files(base), app_files(head)
     app = {p for p in old.keys() | new.keys() if old.get(p) != new.get(p)}
     was, now = engine_versions(base), engine_versions(head)
-    parity = {e for e in ENGINES if was[e] != now[e]}
-    for path in app:
-        if path.startswith("engine/orca/"):
-            parity.add("orca")
-        elif path.startswith(("engine/", "third_party/")):  # shared start-up code and maths library: both engines
-            parity.update(ENGINES)
-        elif path.startswith("equivalence/pandy_equiv/"):  # what both comparisons are made with
-            parity.update(ENGINES)
-        elif path.startswith("equivalence/") and (path.endswith(".json") or path == "equivalence/run.py"):
-            parity.add("bambu")
+    parity = {e for e in ENGINES if was[e] != now[e]}.union(*map(compared, app))
     return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app or CATALOG in changed else [], "parity": sorted(parity),
             "removed": removed_names(base, head), "known": {e: known_differences(head, e, now[e]) for e in sorted(parity)},
             "catalog": {e: catalog_digest(names) for e, names in catalog(head).items()}}
@@ -283,8 +283,13 @@ def other_binary(phone, parity, engine: str) -> list:
     return []
 
 
+def same_model(name) -> str:
+    """One model can be offered by several providers, and free as well."""
+    return str(name or "").split("/")[-1].removesuffix("-free")
+
+
 def review_problems(found: list, head: str) -> list:
-    reviews = latest([r for r in found if r["commit"] == head], "review", "model")
+    reviews = latest([{**r, "model": same_model(r.get("model"))} for r in found if r["commit"] == head], "review", "model")
     problems = [f"the review by {m} found problems that are still open" for m, r in sorted(reviews.items(), key=str) if r.get("passed") is not True]
     passed = [m for m, r in reviews.items() if m and r.get("passed") is True and r.get("transcript_sha256")]
     if len(passed) < MIN_REVIEW_MODELS:

@@ -115,6 +115,7 @@ class JudgeTest(unittest.TestCase):
     def test_reviews_are_for_this_commit_by_two_models_with_nothing_open(self):
         rest = GOOD[:4]
         self.assertTrue(judge([*rest, review("one"), review("one")]))
+        self.assertTrue(judge([*rest, review("go/one"), review("zen/one-free")]), "one model from two providers")
         self.assertTrue(judge([*rest, review("one"), review("two", commit=OLD)]))
         self.assertTrue(judge([*GOOD, review("three", passed=False)]))
         self.assertEqual([], judge([*GOOD, review("three", passed=False), review("three")]))
@@ -243,6 +244,14 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(gate.engine_digest(self.base, "bambu"), gate.engine_digest(head, "bambu"))
         self.write({"engine/orca/b.py": "2"})
         self.assertEqual(gate.engine_digest(head, "bambu"), gate.engine_digest(self.commit(), "bambu"))
+
+    def test_a_comparison_stays_good_exactly_until_a_change_needs_a_new_one(self):
+        for path in ("equivalence/tests/test_x.py", "equivalence/schema.json", "equivalence/run.py", "equivalence/pandy_equiv/a.py", "engine/new.c", "engine/orca/new.py", "app/A.kt"):
+            before = {e: gate.engine_digest(self.base, e) for e in gate.ENGINES}
+            need = self.need({path: "new"})
+            self.base = gate.git("rev-parse", "HEAD").decode().strip()
+            with self.subTest(path):
+                self.assertEqual(need["parity"], sorted(e for e in gate.ENGINES if gate.engine_digest(self.base, e) != before[e]))
 
 
 if __name__ == "__main__":

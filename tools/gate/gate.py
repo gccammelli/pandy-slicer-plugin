@@ -262,6 +262,8 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
     arm = record.get("arm") or {}
     if len(arm) < MIN_ARM_CASES[engine] or not record.get("arm_sha256"):
         problems.append(f"the phone build of {engine} was compared on {len(arm)} of {MIN_ARM_CASES[engine]} cases")
+    if engine == "bambu" and record.get("arm_runs", 0) < STABLE_RUNS:
+        problems.append(f"the phone build of bambu needs {STABLE_RUNS} runs of the smoke-stable suite")
     problems += [f"the phone build of {engine} differs from the official build: {name}" for name, result in sorted(arm.items()) if result != "same"]
     if engine == "orca" and record.get("eigen") is not True:
         problems.append("the eigen-parity test of orca's maths library hasn't passed")

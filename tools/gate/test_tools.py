@@ -94,6 +94,20 @@ class PublicTest(unittest.TestCase):
 
 
 class BuildTest(unittest.TestCase):
+    def test_only_bambu_labs_own_release_is_built(self):
+        tag = "refs/tags/v1.2"
+
+        def source(head, listed, changes=""):
+            said = {"ls-remote": listed, "rev-parse": head, "status": changes}
+            with mock.patch.multiple(gate, engine_versions=lambda _: {"bambu": "1.2"}, git=lambda *a: said[a[2] if a[0] == "-C" else a[0]].encode()):
+                evidence.upstream("bambu")
+
+        source("c1", f"c1\t{tag}")
+        source("c1", f"t1\t{tag}\nc1\t{tag}^{{}}")
+        for wrong in (("c2", f"c1\t{tag}"), ("t1", f"t1\t{tag}\nc1\t{tag}^{{}}"), ("c1", ""), ("c1", f"c1\t{tag}", " M src/x.cpp")):
+            with self.subTest(wrong), self.assertRaises(SystemExit):
+                source(*wrong)
+
     def test_an_old_configuration_is_dropped_when_the_inputs_change(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, ran = Path(tmp) / "build/orca/x86_64/engine", []
@@ -163,6 +177,8 @@ class ParityTest(unittest.TestCase):
         self.assertEqual((5, {"a": "same", "b": "same"}), (extra["stable_runs"], extra["stable"]))
         self.assertEqual({"a": "same", "b": "same"}, extra["arm"])
         self.assertEqual("differs", self.comparisons({"a": lambda n: True}, "arm rounds differently", arm="FAIL")[2]["arm"]["a"])
+        self.assertEqual(5, extra["arm_runs"])
+        self.assertEqual({"a": "same", "b": "differs"}, evidence.every_time([{"cases": {"a": "same", "b": "same"}}, {"cases": {"a": "same", "b": "differs"}}]))
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):

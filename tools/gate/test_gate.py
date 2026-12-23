@@ -32,7 +32,7 @@ def phone(engine):
 
 def parity(engine):
     return {"kind": "parity", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
-            "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
+            "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm_runs": 5, "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
             "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
 
 
@@ -105,6 +105,7 @@ class JudgeTest(unittest.TestCase):
             self.assertTrue(judge([*GOOD, {**parity("bambu"), **change}], excused), "nothing excuses a difference there")
 
     def test_the_phone_build_must_match_too_and_be_the_one_in_the_app(self):
+        self.assertTrue(judge([*GOOD, {**parity("bambu"), "arm_runs": 4}]))
         for engine in gate.ENGINES:
             excused = {**NEED, "known": {engine: {"case1": "reason"}}}
             for change in ({"arm": {}}, {"arm": {**parity(engine)["arm"], "case1": "differs"}}, {"arm_sha256": None}, {"arm_sha256": "2"}):

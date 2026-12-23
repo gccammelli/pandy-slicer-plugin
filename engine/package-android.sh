@@ -6,6 +6,7 @@
 # Also refreshes build/aarch64/package (bin/ + the same resources/) that the equivalence tests run on phones, so the
 # tested package and the shipped one are the same files.
 set -euo pipefail
+umask 022  # the test containers read the package as another user
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$ROOT/build/aarch64/package
 OUT=$ROOT/build/android-engine

@@ -9,7 +9,7 @@ class SliceWarningsTest {
     private val floating = "It seems object two has floating regions. Please re-orient the object or enable support generation."
     private val second = "It seems object second has floating regions. Please re-orient the object or enable support generation."
     private fun bambu(warning: String, code: Int = 0) =
-        """{"error_string":"Failed slicing the model.","return_code":$code,"sliced_plates":[{"id":1,"warning_message":"$warning"}]}"""
+        """{"error_string":"Failed slicing the model.","plate_index":1,"return_code":$code,"sliced_plates":[{"id":1,"warning_message":"$warning"}]}"""
 
     @Test fun readsBothBambuLogFormats() {
         assertEquals(floating, SliceWarnings.fromLog("[2026-12-23 07:28:25.209778] [0x00007f2217390540] [warning] plate 1: found NON_CRITICAL slicing warnings: $floating"))
@@ -43,6 +43,14 @@ class SliceWarningsTest {
         assertEquals(SliceOutcome(-100, gap), SliceOutcome.parse(bambu(gap, -100)))
         assertEquals(SliceOutcome(-100, "Failed slicing the model."), SliceOutcome.parse(bambu("", -100)))
         assertEquals(SliceOutcome(0, "Failed slicing the model."), SliceOutcome.parse(bambu(gap)), "a good slice keeps its result")
+    }
+
+    @Test fun aWarningIsNeverGivenAsTheReasonOfAnotherFailure() {
+        // G-code paths in conflict, found after the plate was sliced with a warning.
+        assertEquals(SliceOutcome(-101, "Failed slicing the model."), SliceOutcome.parse(bambu(floating, -101)))
+        // Plate 1 was sliced with a warning; plate 2 failed without a message of its own.
+        val second = """{"error_string":"Failed.","plate_index":2,"return_code":-100,"sliced_plates":[{"id":1,"warning_message":"$floating"}]}"""
+        assertEquals(SliceOutcome(-100, "Failed."), SliceOutcome.parse(second))
     }
 
     @Test fun manyOrLongWarningsStayBounded() {

@@ -18,6 +18,8 @@ import kotlinx.serialization.json.jsonPrimitive
 object SliceWarnings {
     /** result.json's class for them; any other class (a replaced config value) means the slice isn't what was asked for. */
     const val ORCA_CLASS = "slicing_warning_non_critical"
+    /** CLI_SLICING_ERROR, in both engines. */
+    private const val SLICING_ERROR = "-100"
     private const val MAX_WARNINGS = 20
     private const val MAX_LENGTH = 500
     /** BambuStudio.cpp: the slicing warnings, and what Print::validate() warns about before slicing. */
@@ -38,8 +40,17 @@ object SliceWarnings {
         return (logged + orca + plateMessages(root)).map { it.trim().take(MAX_LENGTH) }.filter { it.isNotEmpty() }.distinct().take(MAX_WARNINGS)
     }
 
-    /** Why a plate was refused, when result.json has more than its general error text (layers with nothing to print). */
-    fun refusal(result: String?): String? = plateMessages(parse(result)).lastOrNull()?.trim()?.take(MAX_LENGTH)
+    /**
+     * Why a plate was refused, when result.json has more than its general error text (layers with nothing to print). Only
+     * the refused plate's own message counts, and only for the slicing error it comes with: after any other failure the
+     * same field can hold a mere warning (floating regions).
+     */
+    fun refusal(result: String?): String? {
+        val root = parse(result) ?: return null
+        if (root.text("return_code") != SLICING_ERROR) return null
+        val plate = root.text("plate_index") ?: return null
+        return root.objects("sliced_plates").lastOrNull { it.text("id") == plate }?.text("warning_message")?.trim()?.take(MAX_LENGTH)?.takeIf { it.isNotEmpty() }
+    }
 
     private fun plateMessages(root: JsonObject?) = root?.objects("sliced_plates").orEmpty().mapNotNull { it.text("warning_message") }.filter { it.isNotBlank() }
     private fun parse(text: String?): JsonObject? = runCatching { Json.parseToJsonElement(text!!).jsonObject }.getOrNull()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fails unless every conversion of floating-point numbers to integers in the finished arm64 engine went through the
-plugin, or is in the list below with the reason why it needn't. Runs in the build container, from /repo.
+plugin, or is in the list below with the reason why it needn't, and unless every C++ source of the slicer itself was
+compiled with eigen-x86-order.h. Runs in the build container, from /repo.
 Usage: check.py <linker map> <engine>"""
 import re
 import subprocess
@@ -12,21 +13,21 @@ NM = "aarch64-linux-gnu-"
 CONVERT = re.compile(r"\t(fcvt[zanmp][su]|fjcvtzs)\t")
 SECTION = ".note.pandy.x86conv"
 MARK = "x86conv 1"
-# Object files the plugin didn't compile, by archive (or archive:member): why their conversions are harmless.
+# Object files the plugin didn't compile: (archive, member): how many conversions, and why ARM may do them its own way.
+ANGLE = "glibc, reduces an angle to a quarter turn: the number of quarter turns, which it keeps within range"
+TABLE = "glibc, looks up a table: the index, from a number it has already limited"
+SIZES = "the C++ library, sizes from a number of elements or a growth factor: far below the limit"
 UNGUARDED = {
-    "libm-2.39.a": "glibc: its functions convert numbers they have already checked; lrint, lround and the like are replaced where they are called",
-    "libc.a": "glibc: printf and strtod, checked before converting",
-    "libgcc.a": "the compiler's helpers for 128-bit numbers",
-    "libpandy-x86libm.a": "glibc's own source for x86-64 (engine/x86-libm)",
-    "libstdc++.a": "the C++ library: hash table sizes and streams",
-    "libgmp.a": "exact arithmetic: converts numbers it has already scaled",
-    "libmpfr.a": "exact arithmetic: converts numbers it has already scaled",
-    "libcrypto.a": "OpenSSL from Ubuntu: MD5 of the G-code",
-    "libssl.a": "OpenSSL from Ubuntu: never called",
+    ("libm-2.39.a", "branred.o"): (1, ANGLE), ("libm-2.39.a", "s_tan.o"): (3, ANGLE),
+    ("libm-2.39.a", "s_cosf.o"): (1, ANGLE), ("libm-2.39.a", "s_sinf.o"): (1, ANGLE), ("libm-2.39.a", "s_sincosf.o"): (1, ANGLE),
+    ("libpandy-x86libm.a", "k_tanf.o"): (1, ANGLE), ("libpandy-x86libm.a", "s_tanf.o"): (1, ANGLE),
+    ("libm-2.39.a", "e_atan2.o"): (3, TABLE), ("libm-2.39.a", "s_atan.o"): (2, TABLE), ("libm-2.39.a", "s_expm1.o"): (1, TABLE),
+    ("libm-2.39.a", "e_exp.o"): (1, TABLE), ("libm-2.39.a", "e_expf.o"): (1, TABLE), ("libm-2.39.a", "e_powf.o"): (1, TABLE),
+    ("libstdc++.a", "fs_path.o"): (3, SIZES), ("libstdc++.a", "hashtable_c++0x.o"): (4, SIZES), ("libstdc++.a", "memory_resource.o"): (6, SIZES),
 }
 # Conversions in ARM's own instructions, written so in the source, by a part of the source file's path.
 UNTOUCHED = {
-    "opencv": "OpenCV: reads pictures for painted models, no part of slicing",
+    "opencv": "OpenCV, for the pictures of painted models: pixel values and picture sizes, which fit 32 bits",
 }
 
 
@@ -47,6 +48,27 @@ def members(map_file: Path):
         if int(m[1], 16):
             found.add((m[2], m[3]))
     return found
+
+
+def eigen_missing(used) -> list:
+    """The C++ object files of the slicer itself (relative paths: not the dependencies') that lack the header's note."""
+    own = sorted({(p, m) for p, m in used if not p.startswith("/") and re.search(r"\.(cpp|cc|cxx)\.o$", m or p)}, key=str)
+    if len(own) < 100:
+        raise SystemExit(f"Only {len(own)} object files of the slicer in the linker map: check.py no longer reads it")
+    noted, missing = {}, []
+    for path, member in own:
+        if path not in noted:
+            text = subprocess.run([NM + "objdump", "-h", path], capture_output=True, text=True).stdout
+            current, have = None, set()
+            for line in text.splitlines():
+                if ":     file format" in line:
+                    current = line.split(":")[0].strip() if path.endswith(".a") else None
+                elif " .note.pandy.eigen " in line:
+                    have.add(current)
+            noted[path] = have
+        if member not in noted[path]:
+            missing.append(f"{path}({member})" if member else path)
+    return missing
 
 
 def link_time(map_file: Path):
@@ -96,6 +118,9 @@ def main():
     if len(used) < 100:
         raise SystemExit(f"Only {len(used)} object files in the linker map: check.py no longer reads it")
     bad, excused, guarded, untouched = [], defaultdict(int), 0, defaultdict(set)
+    without = eigen_missing(used)
+    if without:
+        raise SystemExit("Compiled without engine/eigen-x86-order.h: " + ", ".join(without[:10]) + (f" and {len(without) - 10} more" if len(without) > 10 else ""))
     late = {(p, m) for p, m in used if re.search(r"\.ltrans\d*\.ltrans\.o$", p)}
     for path, lto in link_time(Path(sys.argv[1])) if late else ():
         notes = scan(path)[1]
@@ -114,15 +139,15 @@ def main():
                     reason = next((r for k, r in UNTOUCHED.items() if k in source.lower()), None)
                     (untouched[reason].add(what) if reason else bad.append(f"{source}: {what} is left as ARM does it ({name})"))
             elif n:
-                reason = UNGUARDED.get(name) or UNGUARDED.get(f"{name}:{member}")
-                if reason:
-                    excused[f"{name}: {reason}"] += n
+                allowed, reason = UNGUARDED.get((name, member), (0, None))
+                if n <= allowed:
+                    excused[f"{name}({member}): {reason}"] += n
                 else:
-                    bad.append(f"{name}({member}): {n} conversions the plugin has not seen")
+                    bad.append(f"{name}({member}): {n} conversions the plugin has not seen, {allowed} explained")
     total = sum(1 for l in output(NM + "objdump", "-d", "--no-show-raw-insn", sys.argv[2]).splitlines() if CONVERT.search(l))
     print(f"{total} conversion instructions in the engine; {guarded} in object files the plugin compiled")
     for k, n in sorted(excused.items()):
-        print(f"  {n:4} not guarded in {k}")
+        print(f"  {n:4} not guarded: {k}")
     for reason, what in untouched.items():
         print(f"       as ARM does them ({', '.join(sorted(what))}): {reason}")
     if bad:

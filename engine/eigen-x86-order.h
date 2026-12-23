@@ -111,5 +111,8 @@ namespace Eigen { namespace internal { using namespace pandy_sse; } }
 #include <Eigen/src/LU/arch/Inverse_SSE.h>
 #undef SSE
 #undef vec4f_swizzle1
+
+/* Says in the object file that this header was there: x86-conversions/check.py fails without it. */
+__asm__(".pushsection .note.pandy.eigen,\"e\",%progbits\n\t.string \"x86 order\"\n\t.popsection");
 #endif
 #endif

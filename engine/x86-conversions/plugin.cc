@@ -45,7 +45,7 @@ std::set<std::string> untouched;
 void note_untouched(gimple *s) {
     std::string what;
     if (gasm *a = dyn_cast<gasm *>(s)) {
-        if (strstr(gimple_asm_string(a), "fcvt")) what = "asm";
+        if (strstr(gimple_asm_string(a), "fcvt") || strstr(gimple_asm_string(a), ".inst")) what = "asm";
     } else if (is_gimple_call(s) && gimple_call_fndecl(s) && DECL_NAME(gimple_call_fndecl(s))) {
         /* arm_neon.h: vcvtq_s32_f32, vcvtnq_s32_f32, vcvtd_s64_f64, ...: to an integer (_s or _u), from _f. */
         const char *n = IDENTIFIER_POINTER(DECL_NAME(gimple_call_fndecl(s))), *to = strchr(n, '_');
@@ -75,9 +75,9 @@ struct Rewriter {
         gsi_insert_before(gsi, g, GSI_SAME_STMT);
         return t;
     }
-    /* cvttsd2si and its relatives: [x] truncated to a signed integer of [bits], or its lowest value. */
+    /* cvttsd2si and its relatives (fistp): [x] truncated to a signed integer of [bits], or its lowest value. */
     tree convert(tree x, int bits) {
-        tree from = TREE_TYPE(x), to = bits == 32 ? intSI_type_node : intDI_type_node;
+        tree from = TREE_TYPE(x), to = bits == 16 ? intHI_type_node : bits == 32 ? intSI_type_node : intDI_type_node;
         /* Below: x > -2^31 - 1 where that is a number of the type (double), else x >= -2^31. A NaN fails either. */
         REAL_VALUE_TYPE low, one = dconst1;
         real_2expN(&low, bits - 1, TYPE_MODE(from));
@@ -90,7 +90,8 @@ struct Rewriter {
                            : emit(boolean_type_node, GE_EXPR, x, power_of_two(from, bits - 1, true));
         tree below = emit(boolean_type_node, LT_EXPR, x, power_of_two(from, bits - 1, false));
         tree fits = emit(boolean_type_node, BIT_AND_EXPR, above, below);
-        tree value = emit(to, FIX_TRUNC_EXPR, x);
+        /* Only a number that fits is converted: of any other, a later pass could assume that it never gets here. */
+        tree value = emit(to, FIX_TRUNC_EXPR, emit(from, COND_EXPR, fits, x, build_zero_cst(from)));
         return emit(to, COND_EXPR, fits, value, TYPE_MIN_VALUE(to));
     }
     static bool real_convert_inexact(REAL_VALUE_TYPE *out, tree type, const REAL_VALUE_TYPE *in) {
@@ -98,6 +99,14 @@ struct Rewriter {
         return !real_identical(out, in);
     }
 };
+
+/* The signed integer x86-64 converts to on the way to [to] (but uint64). A long double takes the old floating-point
+ * unit, which has an instruction for 16 bits. */
+int through(tree from, tree to) {
+    int bits = TYPE_PRECISION(to);
+    if (TYPE_PRECISION(from) > 64 && (bits <= 8 || (bits <= 16 && !TYPE_UNSIGNED(to)))) return 16;
+    return bits > 32 || (bits == 32 && TYPE_UNSIGNED(to)) ? 64 : 32;
+}
 
 class Pass : public gimple_opt_pass {
 public:
@@ -142,7 +151,7 @@ public:
                 tree flipped = r.emit(intDI_type_node, BIT_XOR_EXPR, part, TYPE_MIN_VALUE(intDI_type_node));
                 value = r.emit(intDI_type_node, COND_EXPR, big, flipped, part);
             } else
-                value = r.convert(x, TYPE_PRECISION(to) > 32 || (TYPE_PRECISION(to) == 32 && TYPE_UNSIGNED(to)) ? 64 : 32);
+                value = r.convert(x, through(from, to));
             gimple_assign_set_rhs_with_ops(&gsi, NOP_EXPR, value);
         }
         return 0;

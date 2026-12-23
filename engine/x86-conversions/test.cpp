@@ -26,6 +26,8 @@ template<class F> static std::vector<F> inputs() {
     for (int i = 0; i < 200000; ++i) { r ^= r << 13; r ^= r >> 7; r ^= r << 17; v.push_back(std::ldexp(F(double(int64_t(r)) / 9.3e18), int(r % 71))); }
     return v;
 }
+/* A long double has more digits on arm64 than on x86-64: numbers that both can hold. */
+template<> std::vector<long double> inputs<long double>() { std::vector<double> d = inputs<double>(); return {d.begin(), d.end()}; }
 template<class F, class T> static void run(const char *name) {
     static const std::vector<F> v = inputs<F>(); uint64_t h = 1469598103934665603ull;
     auto add = [&](T t) { unsigned char b[sizeof(T)]; memcpy(b, &t, sizeof(T)); for (unsigned char c : b) { h ^= c; h *= 1099511628211ull; } };
@@ -55,4 +57,7 @@ template<class F> static void rounding(const char *from) {
     }
     for (int k = 0; k < K; ++k) { printf("%s %s:", from, names[k]); for (long l : shown[k]) printf(" %ld", l); printf(" | %016llx\n", (unsigned long long)h[k]); }
 }
-int main() { all<double>("double"); all<float>("float"); rounding<double>("double"); rounding<float>("float"); }
+int main() {
+    all<double>("double"); all<float>("float"); all<long double>("long double");
+    rounding<double>("double"); rounding<float>("float");
+}

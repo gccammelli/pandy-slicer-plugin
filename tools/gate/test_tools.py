@@ -41,10 +41,12 @@ class ReviewTest(unittest.TestCase):
             reviews.append({"user": {"login": gate.MAINTAINER}, "state": "APPROVED", "commit_id": "a"})
             self.assertEqual(pr, evidence.checkout_of(1))
 
-    def test_the_catalog_is_not_built_from_another_checkout(self):
-        with mock.patch.object(evidence, "ROOT", Path("/elsewhere")), mock.patch.object(evidence, "run") as ran, self.assertRaises(SystemExit):
-            evidence.catalog(None)
-        ran.assert_not_called()
+    def test_nothing_is_built_before_the_checkout_is_approved(self):
+        for command in (evidence.catalog, evidence.phone, evidence.parity, evidence.review):
+            with self.subTest(command.__name__), mock.patch.object(evidence, "checkout_of", side_effect=SystemExit), \
+                    mock.patch.object(evidence, "run") as ran, self.assertRaises(SystemExit):
+                command(mock.Mock())
+            ran.assert_not_called()
 
     def test_a_reviewer_sees_the_committed_files_and_nothing_else(self):
         seen = {}

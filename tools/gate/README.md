@@ -37,7 +37,7 @@ In a clean checkout of the pull request's newest commit. `phone` and `parity` bu
 build can't stand in for it. The phone needs both engines, so keep one checkout for this, with both sources under
 `third_party/`, and switch it from pull request to pull request: only what changed is built again.
 
-    python3 tools/gate/evidence.py catalog                       # app or engine changed: commit the result if it did
+    python3 tools/gate/evidence.py catalog PR                    # app or engine changed: commit the result if it did
     python3 tools/gate/evidence.py parity PR --engine orca       # and bambu, as needed
     python3 tools/gate/evidence.py phone PR --serial SERIAL
     python3 tools/gate/evidence.py review PR [--answers FILE]    # answer wrong findings; the reviewer decides
@@ -71,6 +71,7 @@ APK has the release key, name and version, and its engines are byte for byte the
 ## What this can't prove
 
 - The records come from the maintainer's account. A script writes them, but whoever holds that account could forge one.
+- Anyone who can push to this repository counts as the maintainer: GitHub doesn't record reliably who pushed a commit.
 - A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
 - The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.

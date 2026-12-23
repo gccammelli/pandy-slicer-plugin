@@ -4,7 +4,7 @@
   evidence.py status PR                             what the gate would say now
   evidence.py review PR [--model M] [--answers F]   ask the reviewers; F answers their earlier findings
   evidence.py phone  PR --serial SERIAL             build the test app, install it, slice with both engines
-  evidence.py catalog                               write catalog.json from the built test app, to commit
+  evidence.py catalog PR                            write catalog.json from the built test app, to commit
   evidence.py parity PR --engine orca|bambu         compare the x86-64 engine with the official build (hours)
 
 Run it in a clean checkout of the pull request's newest commit; phone and parity build the engines first. Results come from the checks
@@ -464,9 +464,7 @@ def bambu_version() -> str:
 
 
 def catalog(args):
-    if ROOT != HERE.parents[1]:
-        raise SystemExit("The catalog is part of a change: build it with that change's own checkout and tools.")
-    clean_head()
+    checkout_of(args.number)
     build_test_app()
     (ROOT / gate.CATALOG).write_text(json.dumps(gate.apk_catalog(TEST_APK), indent=1) + "\n")
     print(f"Wrote {gate.CATALOG}. Anything missing from it since the last version needs the maintainer's approval.")
@@ -485,8 +483,6 @@ def main():
     commands = {"status": status, "review": review, "phone": phone, "parity": parity, "catalog": catalog}
     made = {name: sub.add_parser(name) for name in commands}
     for name, p in made.items():
-        if name == "catalog":
-            continue
         p.add_argument("number", type=int)
     made["review"].add_argument("--model", action="append", choices=MODELS)
     made["review"].add_argument("--answers")

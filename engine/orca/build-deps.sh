@@ -5,7 +5,10 @@ ARCH=${1:?x86_64 or aarch64}
 case "$ARCH" in x86_64|aarch64) ;; *) echo 'Unsupported architecture' >&2; exit 2 ;; esac
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 python3 "$ROOT/engine/orca/checkout.py"
+# OpenCV compiles its build time in; CMake takes this instead, so the same build gives the same engine.
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT/third_party/orcaslicer" log -1 --format=%ct)}
 sudo -n docker run --rm -u "$(id -u):$(id -g)" \
+  -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
   -e CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-2}" -e ARCH="$ARCH" -e GIT_CEILING_DIRECTORIES=/repo/build \
   -v "$ROOT:/repo" -w /repo "${ORCA_IMAGE:-pandy-orca-build}" bash -euc '
     export PATH=/repo/engine/orca:$PATH

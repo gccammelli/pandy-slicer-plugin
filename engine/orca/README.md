@@ -37,6 +37,21 @@ unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
 another image than `pandy-orca-build`.
 
+`docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
+(snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
+The engine was built and tested with:
+
+| Package | Version |
+|---|---|
+| clang-18, lld-18 | 1:18.1.3-1ubuntu1 |
+| g++-14, libstdc++-14-dev | 14.2.0-4ubuntu2~24.04.1 |
+| g++-14-aarch64-linux-gnu, libstdc++-14-dev-arm64-cross | 14.2.0-4ubuntu2~24.04.1cross1 |
+| libc6-dev (x86-64) | 2.39-0ubuntu8.9 |
+| libc6-dev-arm64-cross | 2.39-0ubuntu8cross1 |
+| libssl-dev (arm64) | 3.0.13-0ubuntu3.16 |
+| libcurl4-openssl-dev (arm64) | 8.5.0-2ubuntu10.16 |
+| libglib2.0-dev (arm64) | 2.80.0-6ubuntu3.10 |
+
 The headless target compiles upstream `OrcaSlicer.cpp` and the required plate/GUI
 sources. It reuses the Bambu port's Android startup/resource-location shims.
 Unused desktop symbols become explicit aborting traps, with LLD diagnostics

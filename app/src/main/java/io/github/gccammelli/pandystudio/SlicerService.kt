@@ -132,7 +132,7 @@ class SlicerService : Service() {
                     val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }
-                    PhoneResult(bytes, "{\"version\":1}")
+                    PhoneResult(bytes, org.json.JSONObject().put("version", 1).put("warnings", org.json.JSONArray(run.warnings)).toString())
                 }
                 ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(result.file) }
                 return org.json.JSONObject(result.metadata).put("engine_id", kind.id).put("engine_version", kind.version).toString()

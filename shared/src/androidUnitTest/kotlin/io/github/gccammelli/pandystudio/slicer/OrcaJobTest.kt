@@ -34,6 +34,14 @@ class OrcaJobTest {
         assertFalse(OrcaJob.outcome("""{"return_code":-5,"warnings":[]}""")!!.ok)
     }
 
+    @Test fun warningsAboutTheModelDontRefuseTheSlice() {
+        val floating = """{"class":"slicing_warning_non_critical","plate_id":1,"text":"It seems object a has floating regions."}"""
+        assertTrue(OrcaJob.outcome("""{"return_code":0,"warnings":[$floating]}""")!!.ok)
+        assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[$floating,{"class":"config_value_substituted"}]}""")!!.ok)
+        assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":["x"]}""")!!.ok)
+        assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[{"text":"no class"}]}""")!!.ok)
+    }
+
     @Test fun registryNamesMatchGeneratedPresetsForMultipleFilaments() {
         assertEquals(mapOf(
             "user/default/machine/case printer.json" to "machine.json",

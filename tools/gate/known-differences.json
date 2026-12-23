@@ -1,0 +1,5 @@
+{
+ "bambu 02.09.02.65": {
+  "641bc21e8cd34eba": "Fuzzy skin moves the outer wall at random on purpose, so no two slices are the same: 20 official slices of this plate gave 20 different outputs. Measured on 02.09.02.65 by comparing the printed lines layer by layer, 10 slices with the PC engine and 10 on a OnePlus 3 against those 20. About 29,000 of 40,000 lines differ from the nearest official slice, as between official ones (28,962 to 29,564 on the PC, 29,142 to 29,554 on the phone, 29,103 to 29,722 official). Settings, layers and their heights, start and end G-code, temperatures and tool changes are always the same, and so are the printed lines of the infill, the top surface and the bridge. The outer and overhang walls differ, the inner walls are split elsewhere with the same filament, and now and then a gap fill or a floating vertical shell (equivalence/README.md, Determinism). Speeds, acceleration, fan and estimates follow. The whole plate takes 1533.0 to 1533.8 mm of filament, officially 1533.3 to 1533.7."
+ }
+}

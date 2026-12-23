@@ -1,9 +1,10 @@
 /* GCC plugin for the arm64 engine: a floating-point number that does not fit the integer it is converted to gives what
- * the official x86-64 build gives (README.md here). C++ leaves that undefined; the processors disagree.
+ * the official x86-64 build gives (../README.md, "Phones"). C++ leaves that undefined; the processors disagree.
  *
  * Every scalar conversion becomes a range check around the same conversion, before any optimisation. The shapes are
  * those GCC compiles for x86-64 (SSE2): 8, 16 and 32 bit signed and 8 and 16 bit unsigned go through int32, uint32
- * through int64, uint64 through int64 in two halves; what does not fit gives int32's or int64's lowest value. */
+ * through int64, uint64 through int64 in two halves; what does not fit gives int32's or int64's lowest value. A long
+ * double is converted in the old floating-point unit: to 8 bits and to int16 it goes through int16. */
 #define INCLUDE_STRING
 #define INCLUDE_SET
 #include "gcc-plugin.h"

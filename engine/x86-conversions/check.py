@@ -128,10 +128,25 @@ def main():
     without = eigen_missing(used)
     if without:
         raise SystemExit("Compiled without engine/eigen-x86-order.h: " + ", ".join(without[:10]) + (f" and {len(without) - 10} more" if len(without) > 10 else ""))
+    plugin = map_file.parents[2] / "x86-conversions/plugin.so"
+
+    def marked(path, note):
+        """Of a file that has the plugin's note: whether it was this plugin, and what the note says."""
+        if Path(path).stat().st_mtime < plugin.stat().st_mtime:
+            bad.append(f"{path}: compiled before the plugin last changed; delete build/aarch64/deps and engine, and build again")
+        for t in note[1:]:
+            what, _, source = t.removeprefix("untouched ").partition(" ")
+            reason = next((r for k, r in UNTOUCHED.items() if k in source.lower()), None)
+            (untouched[reason].add(what) if reason else bad.append(f"{source}: {what} is left as ARM does it ({Path(path).name})"))
+
     late = {(p, m) for p, m in used if LATE.search(p)}
     for path, lto in link_time(map_file) if late else ():
         notes = scan(path)[1]
-        bad += [f"{Path(path).name}({m}): compiled at link time, and the plugin has not seen it" for m in lto if MARK not in notes.get(m, [])]
+        for m in lto:
+            if MARK in notes.get(m, []):
+                marked(path, notes[m])
+            else:
+                bad.append(f"{Path(path).name}({m}): compiled at link time, and the plugin has not seen it")
         print(f"  {Path(path).name}: {len(lto)} object files finished at link time")
     used -= late
     for path in sorted({p for p, _ in used}):
@@ -141,10 +156,7 @@ def main():
             n, note = counts.get(member, 0), notes.get(member, [])
             if MARK in note:
                 guarded += n
-                for t in note[1:]:
-                    what, _, source = t.removeprefix("untouched ").partition(" ")
-                    reason = next((r for k, r in UNTOUCHED.items() if k in source.lower()), None)
-                    (untouched[reason].add(what) if reason else bad.append(f"{source}: {what} is left as ARM does it ({name})"))
+                marked(path, note)
             elif n:
                 allowed, reason = UNGUARDED.get((name, member), (0, None))
                 if n <= allowed:

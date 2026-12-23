@@ -3,6 +3,7 @@
 plugin, or is in the list below with the reason why it needn't, and unless every C++ source of the slicer itself was
 compiled with eigen-x86-order.h. Runs in the build container, from /repo.
 Usage: check.py <linker map> <engine>"""
+import hashlib
 import os
 import re
 import subprocess
@@ -13,7 +14,8 @@ from pathlib import Path
 NM = "aarch64-linux-gnu-"
 CONVERT = re.compile(r"\t(fcvt[zanmp][su]|fjcvtzs)\t")
 SECTION = ".note.pandy.x86conv"
-MARK = "x86conv 1"
+MARK = "x86conv " + hashlib.sha256(Path(__file__).with_name("plugin.cc").read_bytes()).hexdigest()[:16]  # as build.sh
+OLD = "x86conv of another version"
 LATE = re.compile(r"\.ltrans\d*\.ltrans\.o$")  # the linker's temporary file for what is compiled at link time
 # Object files the plugin didn't compile: (archive, member): how many conversions, and why ARM may do them its own way.
 ANGLE = "glibc, reduces an angle to a quarter turn: the number of quarter turns, which it keeps within range"
@@ -95,7 +97,7 @@ def link_time(map_file: Path):
 
 def scan(path: str):
     """Per member of an archive (or the object itself, as None): conversions counted, and the plugin's notes. An archive
-    can hold several members of one name: they are taken together, and only marked if each of them is."""
+    can hold several members of one name: they are taken together, and only marked if each of them is by this plugin."""
     counts, notes, copies, current = defaultdict(int), defaultdict(list), defaultdict(int), None
     archive = path.endswith(".a")
     for line in output(NM + "objdump", "-d", "--no-show-raw-insn", path).splitlines():
@@ -113,8 +115,9 @@ def scan(path: str):
             texts[current] += bytes.fromhex(line[line.index(" ", 1) + 1:][:35].replace(" ", ""))
     for k, b in texts.items():
         found = [t.decode() for t in b.split(b"\0") if t]
-        marked = found.count(MARK) >= max(1, copies[k])
-        notes[k] = ([MARK] if marked else []) + [t for t in found if t != MARK]
+        marks = [t for t in found if t.startswith("x86conv ")]
+        mark = MARK if marks.count(MARK) >= max(1, copies[k]) else OLD if set(marks) - {MARK} else None
+        notes[k] = ([mark] if mark else []) + [t for t in found if t not in marks]
     return counts, notes
 
 
@@ -128,12 +131,12 @@ def main():
     without = eigen_missing(used)
     if without:
         raise SystemExit("Compiled without engine/eigen-x86-order.h: " + ", ".join(without[:10]) + (f" and {len(without) - 10} more" if len(without) > 10 else ""))
-    plugin = map_file.parents[2] / "x86-conversions/plugin.so"
+
+    def stale(path, member):
+        bad.append(f"{path}{f'({member})' if member else ''}: compiled with another version of the plugin; delete build/aarch64/deps and engine, and build again")
 
     def marked(path, note):
-        """Of a file that has the plugin's note: whether it was this plugin, and what the note says."""
-        if Path(path).stat().st_mtime < plugin.stat().st_mtime:
-            bad.append(f"{path}: compiled before the plugin last changed; delete build/aarch64/deps and engine, and build again")
+        """What the note of a file says that the plugin compiled."""
         for t in note[1:]:
             what, _, source = t.removeprefix("untouched ").partition(" ")
             reason = next((r for k, r in UNTOUCHED.items() if k in source.lower()), None)
@@ -145,6 +148,8 @@ def main():
         for m in lto:
             if MARK in notes.get(m, []):
                 marked(path, notes[m])
+            elif OLD in notes.get(m, []):
+                stale(path, m)
             else:
                 bad.append(f"{Path(path).name}({m}): compiled at link time, and the plugin has not seen it")
         print(f"  {Path(path).name}: {len(lto)} object files finished at link time")
@@ -157,6 +162,8 @@ def main():
             if MARK in note:
                 guarded += n
                 marked(path, note)
+            elif OLD in note:
+                stale(path, member)
             elif n:
                 allowed, reason = UNGUARDED.get((name, member), (0, None))
                 if n <= allowed:

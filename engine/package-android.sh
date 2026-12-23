@@ -12,8 +12,12 @@ OUT=$ROOT/build/android-engine
 # Folders the command-line slicer never reads: the desktop app's web pages, printer error help, pictures, 3D printer
 # models for the GUI, tooltips, translations and shaders. (The equivalence tests run with this same set.)
 DESKTOP_ONLY="web hms images model tooltip i18n shaders"
+ENGINE=$ROOT/build/aarch64/engine
+if [ -f "$ENGINE/pandy-engine" ] && ! (cd "$ENGINE" && sha256sum -c --status pandy-engine.checked); then
+  echo "The arm64 engine has not passed engine/x86-conversions/check.py: run engine/build-engine.sh aarch64"; exit 1
+fi
 rm -rf "$PKG" "$OUT"; mkdir -p "$PKG/bin" "$PKG/resources" "$OUT/jniLibs/arm64-v8a" "$OUT/assets"
-if [ -f "$ROOT/build/aarch64/engine/pandy-engine" ]; then cp "$ROOT/build/aarch64/engine/pandy-engine" "$PKG/bin/pandy-engine"
+if [ -f "$ENGINE/pandy-engine" ]; then cp "$ENGINE/pandy-engine" "$PKG/bin/pandy-engine"
 else
   # UI work before the engine is built: ALLOW_NO_ENGINE=1 packages a stand-in that refuses to slice.
   [ "${ALLOW_NO_ENGINE:-}" = 1 ] || { echo "No arm64 engine: run engine/build-engine.sh aarch64"; exit 1; }

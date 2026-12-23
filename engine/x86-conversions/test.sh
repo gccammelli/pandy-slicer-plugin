@@ -6,16 +6,16 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd); QEMU=${PANDY_QEMU:-/usr/bin/qemu-aarc
 [ -x "$QEMU" ] || { echo "No emulator at $QEMU: set PANDY_QEMU"; exit 1; }
 sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -v "$QEMU:/usr/bin/qemu-aarch64-static:ro" -w /repo pandy-studio-build bash -euo pipefail -c '
   bash engine/x86-conversions/build.sh; O=build/x86-conversions; F="-DNDEBUG -std=gnu++17 -fsigned-char engine/x86-conversions/test.cpp"
-  for opt in -O3 -O2 -O0; do
-    x86_64-linux-gnu-g++-13 $opt $F -o $O/x86_64
-    aarch64-linux-gnu-g++-13 $opt $F -ffp-contract=off -static -fplugin=$O/plugin.so -o $O/aarch64
-    aarch64-linux-gnu-g++-13 $opt $F -ffp-contract=off -static -o $O/without
+  for opt in -O3 -O2 -O0 -O2,-fno-math-errno; do
+    x86_64-linux-gnu-g++-13 ${opt/,/ } $F -o $O/x86_64
+    aarch64-linux-gnu-g++-13 ${opt/,/ } $F -ffp-contract=off -static -fchecking=2 -fplugin=$O/plugin.so -o $O/aarch64
+    aarch64-linux-gnu-g++-13 ${opt/,/ } $F -ffp-contract=off -static -o $O/without
     $O/x86_64 > $O/x86_64$opt.txt; qemu-aarch64-static $O/aarch64 > $O/aarch64$opt.txt; qemu-aarch64-static $O/without > $O/without$opt.txt
   done'
 cd "$ROOT/build/x86-conversions"; bad=0
-for opt in -O3 -O2 -O0; do
+for opt in -O3 -O2 -O0 -O2,-fno-math-errno; do
   [ -s x86_64$opt.txt ] || { echo "The test printed nothing"; exit 1; }
   ! cmp -s x86_64$opt.txt without$opt.txt || { echo "$opt: the same without the plugin, so this tests nothing"; exit 1; }
   diff x86_64$opt.txt aarch64$opt.txt > diff$opt.txt || { bad=1; echo "$opt: differs from x86-64:"; grep '^[<>]' diff$opt.txt | cut -c1-200; }
 done
-[ $bad = 0 ] && echo "$(wc -l < x86_64-O3.txt) kinds of conversion give x86-64's values at -O0, -O2 and -O3"
+[ $bad = 0 ] && echo "$(wc -l < x86_64-O3.txt) kinds of conversion give x86-64's values at -O0, -O2 and -O3, and with -fno-math-errno"

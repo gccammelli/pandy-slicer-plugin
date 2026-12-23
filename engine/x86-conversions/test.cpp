@@ -57,7 +57,25 @@ template<class F> static void rounding(const char *from) {
     }
     for (int k = 0; k < K; ++k) { printf("%s %s:", from, names[k]); for (long l : shown[k]) printf(" %ld", l); printf(" | %016llx\n", (unsigned long long)h[k]); }
 }
+/* The same, stored straight into globals, fields, narrower and bit fields, and variables whose address is taken. */
+struct Kept { long whole; int part; short small; uint8_t byte; int bits : 20; } kept; long global; int global_int, global_round; volatile long watched;
+NOINLINE void look(long *p) { *p ^= 1; }
+template<class F> NOINLINE long store(Kept &k, long *p, F x) {
+    k.whole = std::lrint(x); k.part = (int)std::floor(x); k.small = (short)std::lround(x); k.byte = (uint8_t)std::ceil(x); k.bits = (int)x;
+    global = std::llround(x); global_int = __builtin_irint(x); global_round = __builtin_iround(x); watched = std::llrint(x); *p = (long)x; p[1] = std::lround(x);
+    long local = std::lrint(x); look(&local); local += std::lround(x); look(&local); return local;
+}
+template<class F> static void stored(const char *from) {
+    const char *names[] = {"local", "field", "int field", "short field", "byte field", "bit field", "global", "int global", "second int global", "volatile global", "pointer", "pointer + 1"};
+    constexpr int K = sizeof names / sizeof *names; long p[2]; uint64_t h[K] = {};
+    for (F x : inputs<F>()) {
+        long l = store<F>(kept, p, x), now[K] = {l, kept.whole, kept.part, kept.small, kept.byte, kept.bits, global, global_int, global_round, watched, p[0], p[1]};
+        for (int k = 0; k < K; ++k) h[k] = (h[k] ^ (uint64_t)now[k]) * 1099511628211ull;
+    }
+    for (int k = 0; k < K; ++k) printf("%s stored in a %s: %016llx\n", from, names[k], (unsigned long long)h[k]);
+}
 int main() {
     all<double>("double"); all<float>("float"); all<long double>("long double");
     rounding<double>("double"); rounding<float>("float");
+    stored<double>("double"); stored<float>("float");
 }

@@ -9,7 +9,7 @@ Nothing in upstream's source is changed. What differs from Bambu's own Linux bui
 | | Official Linux build | Plugin engine |
 |---|---|---|
 | Source | tag v02.09.02.65 | same tree, unmodified (`third_party/bambustudio`) |
-| Compiler | GCC 13.3.0 (Ubuntu 24.04) | same: `gcc-13` / `aarch64-linux-gnu-gcc-13` 13.3.0-6ubuntu2~24.04.1 (`docker/Dockerfile`) |
+| Compiler | GCC 13.3.0 (Ubuntu 24.04) | same: `gcc-13` / `aarch64-linux-gnu-gcc-13` 13.3.0-6ubuntu2~24.04.1 (`docker/Dockerfile`, which takes every package from Ubuntu's archive as it was on 2026-11-07) |
 | Dependencies | `deps/` recipes, versions pinned there | same recipes, same versions (`build-deps.sh`) |
 | CMake | `BuildLinux.sh -s`: `-DSLIC3R_STATIC=1 -DSLIC3R_GTK=3 -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0` | same options, upstream's own `CMakeLists.txt` (`build-engine.sh`) |
 | Program | `BambuStudio` target: `BambuStudio.cpp` + all of `libslic3r_gui` | `pandy-engine` target (`engine.cmake`): `BambuStudio.cpp` + the GUI sources the CLI uses (`PANDY_GUI_SOURCES`) |
@@ -47,6 +47,8 @@ Two more things make ARM compute as x86-64 does. Without them the phone's G-code
   The plugin puts a range check around every conversion to an integer, so that ARM gives x86-64's value, wherever the
   next such overflow is. `x86-conversions/test.sh` compares it with the same code built for x86-64, and the build fails
   if a conversion in the finished engine didn't go through the plugin and has no reason in `x86-conversions/check.py`.
+  `package-android.sh` only takes the engine file that passed this check. OrcaSlicer's build, with Clang, has no such
+  plugin.
   Known limit: loops over `uint32` that the official build vectorises give other values than its single conversions for
   numbers outside -2^31 to 2^32; the plugin gives the latter.
 

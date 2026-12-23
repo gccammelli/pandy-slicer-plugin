@@ -66,6 +66,13 @@ tree power_of_two(tree type, int power, bool negative) {
     return build_real(type, r);
 }
 
+/* The bits x86-64 converts to for such a function. __builtin_iround calls lround and keeps the low half, and so does
+ * __builtin_irint, but where errno doesn't matter it is one 32-bit instruction. */
+int rounded_to(combined_fn fn, gimple *s) {
+    if (fn == CFN_BUILT_IN_ROUND || (fn == CFN_BUILT_IN_RINT && flag_errno_math)) return 64;
+    return TYPE_PRECISION(TREE_TYPE(gimple_call_fntype(s)));
+}
+
 struct Rewriter {
     gimple_stmt_iterator *gsi;
     location_t loc;
@@ -131,7 +138,10 @@ public:
                 gimple_call_set_lhs(c, whole);
                 gimple_set_location(c, gimple_location(s));
                 gsi_insert_before(&gsi, c, GSI_SAME_STMT);
-                gassign *g = gimple_build_assign(lhs, NOP_EXPR, r.convert(whole, TYPE_PRECISION(TREE_TYPE(gimple_call_fntype(s)))));
+                tree value = r.convert(whole, rounded_to(fn, s));
+                /* GCC 13 gives the call's value to a register first; a conversion straight into memory would not be valid. */
+                gassign *g = is_gimple_reg(lhs) ? gimple_build_assign(lhs, NOP_EXPR, value)
+                                                : gimple_build_assign(lhs, r.emit(TREE_TYPE(lhs), NOP_EXPR, value));
                 gimple_set_location(g, gimple_location(s));
                 gsi_replace(&gsi, g, true);
                 continue;
@@ -153,16 +163,17 @@ public:
                 value = r.emit(intDI_type_node, COND_EXPR, big, flipped, part);
             } else
                 value = r.convert(x, through(from, to));
-            gimple_assign_set_rhs_with_ops(&gsi, NOP_EXPR, value);
+            if (is_gimple_reg(lhs)) gimple_assign_set_rhs_with_ops(&gsi, NOP_EXPR, value);
+            else gimple_assign_set_rhs_from_tree(&gsi, r.emit(to, NOP_EXPR, value));
         }
         return 0;
     }
 };
 
-/* Marks the object file, so that check.py can tell which code of the finished engine went through here. The linker
- * leaves the note out of the engine ("e"). */
+/* Marks the object file with this plugin's version (a hash of this file, from build.sh), so that check.py can tell which
+ * code of the finished engine went through here. The linker leaves the note out of the engine ("e"). */
 void mark(void *, void *) {
-    fprintf(asm_out_file, "\t.pushsection .note.pandy.x86conv,\"e\",%%progbits\n\t.string \"x86conv 1\"\n");
+    fprintf(asm_out_file, "\t.pushsection .note.pandy.x86conv,\"e\",%%progbits\n\t.string \"x86conv " PANDY_PLUGIN_ID "\"\n");
     for (const std::string &u : untouched) fprintf(asm_out_file, "\t.string \"untouched %s\"\n", u.c_str());
     fprintf(asm_out_file, "\t.popsection\n");
 }

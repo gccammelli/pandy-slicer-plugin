@@ -9,12 +9,13 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 JOBS=${JOBS:-10}
 EXTRA=""
 [ "$ARCH" = aarch64 ] && EXTRA="-DCMAKE_TOOLCHAIN_FILE=/repo/engine/toolchains/aarch64-linux-gnu.cmake -DPKG_CONFIG_EXECUTABLE=/repo/engine/tools/pkg-config-arm64 -DOPENGL_opengl_LIBRARY=/usr/lib/x86_64-linux-gnu/libOpenGL.so -DOPENGL_glx_LIBRARY=/usr/lib/x86_64-linux-gnu/libGLX.so -DOPENGL_gl_LIBRARY=/usr/lib/x86_64-linux-gnu/libGL.so -DOPENGL_egl_LIBRARY=/usr/lib/x86_64-linux-gnu/libEGL.so -DPANDY_STATIC_EXE=ON -DPANDY_STUB_LIBDIR=/repo/build/aarch64/engine/stub-libs -DwxWidgets_CONFIG_EXECUTABLE=/repo/build/aarch64/deps/destdir/usr/local/bin/wx-config -DOPENSSL_ROOT_DIR=/opt/arm64-glib/usr -DOPENSSL_INCLUDE_DIR=/opt/arm64-glib/usr/include -DPANDY_EXTRA_INCLUDES=/opt/arm64-glib/usr/include,/opt/arm64-glib/usr/include/aarch64-linux-gnu -DOPENSSL_CRYPTO_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcrypto.a -DOPENSSL_SSL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libssl.a -DCURL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcurl.a -DCURL_INCLUDE_DIR=/opt/arm64-glib/usr/include"
-sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
+# Upstream compiles the time of the build in; CMake takes the release's own instead, so the same build gives the same file.
+sudo -n docker run --rm -u "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH="$(git -C "$ROOT/third_party/bambustudio" log -1 --format=%ct)" -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
   set -e
   [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
   if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi
   export CC=$ARCH-linux-gnu-gcc-13 CXX=$ARCH-linux-gnu-g++-13
-  B=build/$ARCH/engine
+  B=build/$ARCH/engine; rm -f \$B/pandy-engine.checked
   # Upstream's configure copies the GUI's FFmpeg libraries next to the binary; the engine never links them, so
   # empty placeholders stand in (the desktop app's video player is the only user).
   L=/repo/build/$ARCH/deps/destdir/usr/local/lib
@@ -48,5 +49,9 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo pandy-s
     [ \$attempt = 6 ] && { tail -30 \$B/link.log; exit 1; }
   done
   # arm64: every conversion to an integer as x86-64 does it, or a reason why not (engine/x86-conversions).
-  if [ $ARCH = aarch64 ]; then python3 engine/x86-conversions/check.py \$B/pandy-engine.map \$B/pandy-engine; fi
+  # package-android.sh only takes the very file that passed.
+  if [ $ARCH = aarch64 ]; then
+    python3 engine/x86-conversions/check.py \$B/pandy-engine.map \$B/pandy-engine
+    (cd \$B && sha256sum pandy-engine > pandy-engine.checked)
+  fi
   ls -l \$B/pandy-engine"

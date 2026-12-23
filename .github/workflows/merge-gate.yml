@@ -9,6 +9,9 @@ on:
     types: [created, edited, deleted]
   check_run:
     types: [completed]
+  workflow_run:
+    workflows: [Review changed]
+    types: [completed]
   workflow_dispatch:
     inputs:
       number:
@@ -32,7 +35,7 @@ jobs:
       pull-requests: read
       statuses: write # the verdict
     concurrency:
-      group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.check_run.head_sha || inputs.number }}
+      group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.check_run.head_sha || github.event.workflow_run.head_sha || inputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,10 +47,10 @@ jobs:
           GATE_POST: "1"
           GATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
-          SHA: ${{ github.event.check_run.head_sha }}
+          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           if [ -z "$NUMBER" ]; then
-            NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[] | select(.state == "open") | .number')
+            NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$SHA\") | .number")
           fi
           for n in $NUMBER; do python3 -I tools/gate/gate.py "$n"; done

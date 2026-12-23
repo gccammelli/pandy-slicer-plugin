@@ -46,8 +46,6 @@ build can't stand in for it. The phone needs both engines, so keep one checkout 
 For someone else's pull request, read the change first, then run main's copy of these tools on it with
 `PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved that commit, because its code would run with this account.
 
-An approval or its withdrawal doesn't start the gate; the next comment does, or `gh workflow run merge-gate.yml -f number=PR`.
-
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
 

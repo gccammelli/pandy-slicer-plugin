@@ -32,7 +32,8 @@ def phone(engine):
 
 def parity(engine):
     return {"kind": "parity", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
-            "engine_inputs": ENGINES[engine], "eigen": True, "runs": 10, "ref_runs": 20, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
+            "engine_inputs": ENGINES[engine], "eigen": True, "runs": 10, "ref_runs": 20,
+            "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
 
 
 def review(model, passed=True, commit=HEAD):
@@ -99,6 +100,9 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge([*GOOD, {**parity("orca"), "eigen": False}]))
         self.assertTrue(judge([*GOOD, {**parity("bambu"), "runs": 1}]))
         self.assertTrue(judge([*GOOD, {**parity("bambu"), "ref_runs": 5}]))
+        excused = {**NEED, "known": {"bambu": {"case1": "reason"}}}
+        for change in ({"stable_runs": 4}, {"stable": {}}, {"stable": {**parity("bambu")["stable"], "case1": "differs"}}):
+            self.assertTrue(judge([*GOOD, {**parity("bambu"), **change}], excused), "nothing excuses a difference there")
 
     def test_reviews_are_for_this_commit_by_two_models_with_nothing_open(self):
         rest = GOOD[:4]
@@ -122,7 +126,8 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge(author="someone"))
 
     def test_a_damaged_record_refuses(self):
-        for body in ("", "```json\n{\n```", "```json\n[]\n```", '```json\n{"kind": "review"}\n```'):
+        record = comment(phone("orca"), 5)["body"]
+        for body in (record + "\n" + record, "", "```json\n{\n```", "```json\n[]\n```", '```json\n{"kind": "review"}\n```'):
             with self.assertRaises(gate.Refused):
                 gate.records([{**comment({}, 5), "body": gate.MARKER + "\n" + body}])
 

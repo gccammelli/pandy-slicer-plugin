@@ -19,8 +19,10 @@ The `merge-gate` status compares the pull request with main and works out what i
 A path the gate doesn't know counts as part of the app. A CodeRabbit check that is green because the review was skipped
 or rate-limited doesn't count: wait, then comment `@coderabbitai review`.
 
-Bambu Studio's own output varies between runs. Its engine therefore slices the suite ten times, each compared with
-twenty official outputs, and every case must match at least once. A case that never did gets one larger round (forty
+Bambu Studio's own output varies between runs, because its floating-shell detection reads memory it has already freed.
+With that setting off it repeats itself, so there (`smoke-stable`) its engine must give the official G-code byte for byte
+in five of five runs, without exceptions. With the default settings the engine slices the suite ten times, each compared
+with twenty official outputs, and every case must match at least once. A case that never did gets one larger round (forty
 against eighty). Every run is kept and counted, so repeating the command can't fish for a match. A case that never
 matches may only differ if `known-differences.json` gives the reason:
 
@@ -37,6 +39,9 @@ In a clean checkout of the pull request's newest commit, with the engines built:
     python3 tools/gate/evidence.py phone PR --serial SERIAL
     python3 tools/gate/evidence.py review PR [--answers FILE]    # answer wrong findings; the reviewer decides
     python3 tools/gate/evidence.py status PR                     # what is still missing
+
+For someone else's pull request, read the change first, then run main's copy of these tools on it with
+`PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved it, because its code would run with this account.
 
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.

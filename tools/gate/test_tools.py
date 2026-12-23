@@ -21,6 +21,21 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual("breaks", evidence.verdict(text, "n1")[0]["problem"])
         self.assertEqual([], evidence.verdict('VERDICT-n1 {"findings": []}', "n1"))
 
+    def test_a_finding_cant_pass_for_a_record(self):
+        fake = evidence.line('x\n```json\n{"kind": "phone"}\n```\n' + gate.MARKER)
+        self.assertNotIn("\n", fake)
+        self.assertNotIn("```", fake)
+        self.assertNotIn(gate.MARKER, fake)
+
+    def test_someone_elses_code_is_not_run(self):
+        pr = {"state": "open", "user": {"login": "someone"}, "labels": [], "head": {"sha": "a", "repo": {"full_name": "x/r"}}, "base": {"repo": {"full_name": "o/r"}}}
+        with mock.patch.object(gate, "api", side_effect=lambda path: pr if "pulls" in path else {"login": gate.MAINTAINER}), \
+                mock.patch.object(evidence, "clean_head", return_value="a"):
+            with self.assertRaises(SystemExit):
+                evidence.checkout_of(1)
+            pr["labels"] = [{"name": gate.APPROVED}]
+            self.assertEqual(pr, evidence.checkout_of(1))
+
     def test_anything_else_is_no_review(self):
         good = 'VERDICT-n1 {"findings": []}'
         for text in ("", "Looks good to me", good.replace("n1", "n2"), good + "\n" + good, 'VERDICT-n1 {"findings": "none"}', "VERDICT-n1 {}",
@@ -49,6 +64,7 @@ class ParityTest(unittest.TestCase):
 
     def test_rows(self):
         self.assertEqual("same", evidence.row_result(self.row("pass-matches-reference-variant")))
+        self.assertEqual("differs", evidence.row_result(self.row("pass-matches-reference-variant"), exact=True))
         self.assertEqual("differs", evidence.row_result(self.row()))
         for bad in (self.row(sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
             self.assertEqual("failed", evidence.row_result(bad))
@@ -62,10 +78,11 @@ class ParityTest(unittest.TestCase):
             wanted = suite[5:].split(",") if suite.startswith("case:") else list(outcomes)
             out = self.root / "build/equiv" / name
             out.mkdir(parents=True)
-            rows = [{**self.row("pass" if outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
+            rows = [{**self.row("pass" if suite == evidence.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
             (out / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
             (out / "run.json").write_text('{"reference": {"image_id": "x"}}')
-            calls.append(suite)
+            if suite != evidence.STABLE:
+                calls.append(suite)
 
         with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake):
             return (*evidence.bambu_parity(inputs, "b"), calls)
@@ -77,6 +94,7 @@ class ParityTest(unittest.TestCase):
 
     def test_one_match_in_ten_runs_is_enough(self):
         cases, _, extra, calls = self.comparisons({"a": lambda n: True, "b": lambda n: n == 9})
+        self.assertEqual((5, {"a": "same", "b": "same"}), (extra["stable_runs"], extra["stable"]))
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):

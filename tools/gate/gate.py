@@ -19,6 +19,7 @@ from fnmatch import fnmatch
 MAINTAINER = "gccammelli"
 MARKER = "<!-- pandy-evidence:v1 -->"
 STATUS = "merge-gate"
+APPROVED = "maintainer-approved"
 VERSION_FILE = "app/build.gradle.kts"
 ENGINE_KIND = "shared/src/commonMain/kotlin/io/github/gccammelli/pandystudio/slicer/EngineKind.kt"
 # Nothing here reaches the APK. Every path that isn't listed counts as part of the app.
@@ -35,6 +36,8 @@ MIN_REVIEW_MODELS = 2
 MIN_PARITY_CASES = {"bambu": 31, "orca": 17}
 # Bambu Studio's output varies, so it is compared this many times, each with this many official runs.
 BAMBU_RUNS, BAMBU_REF_RUNS = 10, 20
+# With floating-shell detection off it repeats itself exactly, and then so must the engine, every time.
+STABLE_RUNS, MIN_STABLE_CASES = 5, 30
 CATALOG = "tools/gate/catalog.json"
 # Cases that differ from the official build for a reason, reviewed with the change that adds them.
 KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
@@ -166,12 +169,14 @@ def records(comments: list) -> list:
         body = comment["body"] or ""
         if MARKER not in body or comment["user"]["login"] != MAINTAINER:
             continue
-        block = re.search(r"```json\n(.*?)\n```", body, re.S)
+        blocks = re.findall(r"```json\n(.*?)\n```", body, re.S)
         try:
-            record = json.loads(block.group(1))
+            # Two would leave open which one counts: text quoted in a comment must never pass for its record.
+            (block,) = blocks
+            record = json.loads(block)
             if not isinstance(record, dict) or not all(isinstance(record[k], str) for k in ("kind", "commit", "app")):
                 raise ValueError
-        except (AttributeError, KeyError, ValueError):
+        except (KeyError, ValueError):
             raise Refused(f"Evidence comment {comment['id']} is damaged; fix or delete it")
         found.append(record)
     return found
@@ -244,6 +249,11 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
         problems.append(f"the comparison of {engine} covers {len(cases)} of {MIN_PARITY_CASES[engine]} cases")
     if engine == "bambu" and not (record.get("runs", 0) >= BAMBU_RUNS and record.get("ref_runs", 0) >= BAMBU_REF_RUNS):
         problems.append(f"bambu needs {BAMBU_RUNS} runs, each compared with {BAMBU_REF_RUNS} official ones")
+    if engine == "bambu":
+        stable = record.get("stable") or {}
+        if record.get("stable_runs", 0) < STABLE_RUNS or len(stable) < MIN_STABLE_CASES:
+            problems.append(f"bambu needs {STABLE_RUNS} runs of the smoke-stable suite")
+        problems += [f"bambu differs from the official build with floating-shell detection off: {name}" for name, result in sorted(stable.items()) if result != "same"]
     if engine == "orca" and record.get("eigen") is not True:
         problems.append("the eigen-parity test of orca's maths library hasn't passed")
     return problems + [f"{engine} differs from the official build: {name}" for name, result in sorted(cases.items())
@@ -279,12 +289,15 @@ def coderabbit_problems(checks: list, comments: list, reviews: list, head: str) 
     return [] if covered else ["CodeRabbit doesn't say it reviewed this exact commit"]
 
 
+def ours(pr: dict) -> bool:
+    return pr["user"]["login"] == MAINTAINER and (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"]
+
+
 def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comments: list, checks: list, reviews: list) -> list:
     """Every reason not to merge; empty means it may."""
     head, problems = pr["head"]["sha"], []
-    ours = pr["user"]["login"] == MAINTAINER and (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"]
     labels = {label["name"] for label in pr["labels"]}
-    if not ours and "maintainer-approved" not in labels:
+    if not ours(pr) and APPROVED not in labels:
         problems.append("it comes from someone else and needs the maintainer's approval (label maintainer-approved)")
     if pr["draft"]:
         problems.append("it is a draft")
@@ -300,7 +313,7 @@ def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comment
     for engine in need["parity"]:
         same = [r for r in found if r.get("engine_inputs") == engines[engine]]
         problems += parity_problems(latest(same, "parity", "engine").get(engine), engine, versions[engine], need["known"].get(engine, {}))
-    if need["removed"] and "maintainer-approved" not in labels:
+    if need["removed"] and APPROVED not in labels:
         problems.append(f"it removes printers or settings and needs the maintainer's approval (label maintainer-approved): {', '.join(need['removed'][:5])}")
     return problems
 

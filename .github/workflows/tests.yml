@@ -23,10 +23,9 @@ jobs:
           python-version: "3.12"
       - name: Python tests
         run: |
-          pip install --quiet numpy scipy matplotlib
-          python -m unittest discover -s tools/gate -v
-          python -m unittest discover -s equivalence/tests
-          python -m unittest discover -s engine/orca/tests
+          pip install --quiet numpy scipy matplotlib pytest
+          python -m pytest -q tools/gate engine/orca/tests
+          cd equivalence && python -m pytest -q tests
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

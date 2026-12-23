@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 REPO = "pandy-slicer-plugin"
-WRITES = r"(-X|--method)[ =]?(?!GET\b)\w+|\s(-f|-F|--field|--raw-field|--input)\b"
+WRITES = r"(-X|--method)[ =]?(?!GET\b)\w+|\s(-[fF]|--(field|raw-field|input)\b)"
 PUSH = r"\bgit(\s+(-[cC]\s+\S+|--?[\w-]+(=\S+)?))*\s+push\b"
 TRUE = r"--draft(=(true|t|1))?(\s|$)"  # gh reads any other value, in any case, as false or an error
 RULES = (
@@ -23,6 +23,8 @@ RULES = (
     (lambda c: re.search(r"gh\s+release\s+edit\b.*--draft=", c) and not re.search(TRUE, c, re.I), "releasing without the Release workflow"),
     (lambda c: re.search(r"gh\s+api\b", c) and re.search(r"/(releases|git/refs|git/tags)\b", c) and re.search(WRITES, c), "releasing without the Release workflow"),
     (lambda c: re.search(PUSH + r".*[\s:+](refs/tags/)?v\d", c) or re.search(PUSH + r".*--(follow-)?tags", c), "pushing a release tag"),
+    (lambda c: re.search(r"gh\s+pr\s+review\b.*\s(--approve|-a)\b", c) or re.search(r"gh\s+api\b.*/reviews\b", c) and re.search(r"\bAPPROVE\b", c),
+     "giving the maintainer's approval"),
     (lambda c: "maintainer-approved" in c and re.search(r"gh\s+(pr|issue|api)\b", c), "giving the maintainer's approval"),
 )
 

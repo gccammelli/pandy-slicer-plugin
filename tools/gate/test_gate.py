@@ -141,8 +141,12 @@ class JudgeTest(unittest.TestCase):
     def test_outside_work_drafts_and_removals_need_approval(self):
         label = [{"name": "maintainer-approved"}]
         for change in ({"user": {"login": "someone"}}, {"head": {"sha": HEAD, "repo": {"full_name": "x/r"}}}, {"head": {"sha": HEAD, "repo": None}}):
-            self.assertTrue(judge(pr={**PR, **change}))
-            self.assertEqual([], judge(pr={**PR, **change, "labels": label}))
+            self.assertTrue(judge(pr={**PR, **change, "labels": label}))
+            approval = {"user": {"login": gate.MAINTAINER}, "state": "APPROVED", "commit_id": HEAD}
+            self.assertEqual([], judge(pr={**PR, **change}, reviews=[approval]))
+            for spoiled in ([{**approval, "commit_id": OLD}], [{**approval, "user": {"login": "someone"}}], [approval, {**approval, "state": "CHANGES_REQUESTED"}],
+                            [{**approval, "state": "COMMENTED"}]):
+                self.assertTrue(judge(pr={**PR, **change}, reviews=spoiled))
         self.assertTrue(judge(pr={**PR, "draft": True}))
         removed = {**NEED, "removed": ["X1"]}
         self.assertTrue(judge(need=removed))

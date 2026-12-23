@@ -14,7 +14,7 @@ The `merge-gate` status compares the pull request with main and works out what i
 | Anything that goes into the app | both engines sliced on a phone, in one build of exactly these app files |
 | An engine, its version, its build scripts or the code that compares it | the full comparison with the official build. Shared code: both engines |
 | Printers or settings disappear from `catalog.json` | the label `maintainer-approved` |
-| Work from someone else's account or fork | the label `maintainer-approved` |
+| Work from someone else's account or fork | the maintainer's approving review of the exact commit |
 
 A path the gate doesn't know counts as part of the app. A CodeRabbit check that is green because the review was skipped
 or rate-limited doesn't count: wait, then comment `@coderabbitai review`.
@@ -44,7 +44,7 @@ build can't stand in for it. The phone needs both engines, so keep one checkout 
     python3 tools/gate/evidence.py status PR                     # what is still missing
 
 For someone else's pull request, read the change first, then run main's copy of these tools on it with
-`PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved it, because its code would run with this account.
+`PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved that commit, because its code would run with this account.
 
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
@@ -66,7 +66,7 @@ APK has the release key, name and version, and its engines are byte for byte the
   which only main's workflows may use. Nobody changes or deletes a tag.
 
 `guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding the
-`maintainer-approved` label or going around the workflow.
+`maintainer-approved` label, approving for the maintainer or going around the workflow.
 
 ## What this can't prove
 

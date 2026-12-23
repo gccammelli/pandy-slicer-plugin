@@ -32,11 +32,13 @@ class ReviewTest(unittest.TestCase):
 
     def test_someone_elses_code_is_not_run(self):
         pr = {"state": "open", "user": {"login": "someone"}, "labels": [], "head": {"sha": "a", "repo": {"full_name": "x/r"}}, "base": {"repo": {"full_name": "o/r"}}}
+        reviews = []
         with mock.patch.object(gate, "api", side_effect=lambda path: pr if "pulls" in path else {"login": gate.MAINTAINER}), \
+                mock.patch.object(gate, "pages", return_value=reviews), \
                 mock.patch.object(evidence, "clean_head", return_value="a"):
             with self.assertRaises(SystemExit):
                 evidence.checkout_of(1)
-            pr["labels"] = [{"name": gate.APPROVED}]
+            reviews.append({"user": {"login": gate.MAINTAINER}, "state": "APPROVED", "commit_id": "a"})
             self.assertEqual(pr, evidence.checkout_of(1))
 
     def test_the_catalog_is_not_built_from_another_checkout(self):
@@ -53,7 +55,7 @@ class ReviewTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), mock.patch.object(evidence, "run", side_effect=opencode):
-            for path in ("a.txt", "local.properties", ".opencode/plugin/x.js", "sub/opencode.json"):
+            for path in ("a.txt", "local.properties", ".opencode/plugin/x.js", "sub/opencode.json", "AGENTS.md", "sub/CLAUDE.md", ".claude/skills/x/SKILL.md"):
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
                 Path(path).write_text("x")
             Path(".gitignore").write_text("local.properties\n")
@@ -263,6 +265,8 @@ class GuardTest(unittest.TestCase):
                         f"gh api repos/{self.REPO}/rulesets -f name=x", f"gh api repos/{self.REPO}/rulesets/1 --input x",
                         f"gh workflow disable merge-gate.yml --repo {self.REPO}", f"gh release create v0.1.6 a.apk --repo {self.REPO}",
                         f"gh release edit v0.1.6 --draft=false -R {self.REPO}", f"gh pr merge 5 --admin --squash -R {self.REPO}",
+                        f"gh api repos/{self.REPO}/releases -ftag_name=v0.1.6", f"gh pr review 7 --approve -R {self.REPO}",
+                        f"gh api repos/{self.REPO}/pulls/7/reviews -f event=APPROVE",
                         f"gh release edit v0.1.6 --draft=False -R {self.REPO}", f"gh release create v0.1.6 --draft=0 -R {self.REPO}",
                         f"gh api -X PATCH repos/{self.REPO}/releases/1 -F draft=false", f"gh api repos/{self.REPO}/git/refs -f ref=refs/tags/v0.1.6",
                         "cd pandy-slicer-plugin && git push origin +v0.1.6", "cd pandy-slicer-plugin && git push origin 'v0.1.6'",

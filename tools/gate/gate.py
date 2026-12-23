@@ -309,12 +309,18 @@ def ours(pr: dict) -> bool:
     return pr["user"]["login"] == MAINTAINER and (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"]
 
 
+def approved(reviews: list, head: str) -> bool:
+    """Whether the maintainer approved exactly this commit. A label would still be there after the next push."""
+    own = [r for r in reviews if r["user"]["login"] == MAINTAINER and r["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+    return bool(own) and own[-1]["state"] == "APPROVED" and own[-1]["commit_id"] == head
+
+
 def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comments: list, checks: list, reviews: list) -> list:
     """Every reason not to merge; empty means it may."""
     head, problems = pr["head"]["sha"], []
     labels = {label["name"] for label in pr["labels"]}
-    if not ours(pr) and APPROVED not in labels:
-        problems.append("it comes from someone else and needs the maintainer's approval (label maintainer-approved)")
+    if not ours(pr) and not approved(reviews, head):
+        problems.append("it comes from someone else and needs the maintainer's approving review of this exact commit")
     if pr["draft"]:
         problems.append("it is a draft")
     found = records(comments)

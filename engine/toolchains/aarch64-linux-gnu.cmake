@@ -48,3 +48,6 @@ set(glfw3_DIR /usr/lib/x86_64-linux-gnu/cmake/glfw3 CACHE PATH "")
 set(WAYLAND_CLIENT_LIBRARIES /usr/lib/x86_64-linux-gnu/libwayland-client.so CACHE FILEPATH "")
 set(WAYLAND_EGL_LIBRARIES /usr/lib/x86_64-linux-gnu/libwayland-egl.so CACHE FILEPATH "")
 set(WAYLAND_SERVER_LIBRARIES /usr/lib/x86_64-linux-gnu/libwayland-server.so CACHE FILEPATH "")
+# OpenMeshCraft (exact mesh booleans): upstream's recipe turns its SSE2 code off for Apple's ARM only. Without SSE2 it
+# does the same interval arithmetic, with the same directed rounding, on plain doubles.
+set(OMC_CMAKE_ENABLE_SSE2 OFF CACHE BOOL "")

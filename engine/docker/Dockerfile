@@ -1,4 +1,4 @@
-# Build environment for Pandy Studio's slicing engine. Bambu Studio 02.08.02.61 for Linux is built with
+# Build environment for Pandy Studio's slicing engine. Bambu Studio 02.09.02.65 for Linux is built with
 # GCC 13.3 on Ubuntu 24.04 (its binary says "GCC: (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"), so the engine is built
 # with that same compiler and C++ library, natively for x86-64 and with Ubuntu's matching cross compiler for arm64.
 FROM ubuntu:24.04

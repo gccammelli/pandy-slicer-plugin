@@ -116,6 +116,37 @@ class EquivalenceTests(unittest.TestCase):
             write({k: v for k, v in good.items() if k != 'wall_loops'})
             self.assertTrue(any('wall_loops' in e for e in verify_settings.verify(output, p, c)))
 
+    def test_each_filaments_nozzle_variants_are_checked_at_their_own_position(self):
+        names = ['Direct Drive Standard', 'Direct Drive High Flow']
+        filament = {'filament_extruder_variant': names, 'filament_max_volumetric_speed': ['25', '40']}
+        key = 'filament_max_volumetric_speed'
+        actual = {'filament_self_index': ['1', '1', '2', '2'], 'filament_extruder_variant': names * 2, key: ['21', '29', '25', '40']}
+        self.assertEqual([('25', 2), ('40', 3)], verify_settings._filament_values(actual, filament, key, 1))
+        # End to end: any wrong value of either filament still fails, whichever nozzle variant it belongs to.
+        c = {'filaments': ['a', 'b'], 'process_overrides': {}, 'filament_overrides': {}}
+        process = {'layer_height': '0.2', 'wall_loops': '3', 'sparse_infill_density': '15%', 'outer_wall_speed': '200'}
+        first = {**filament, key: ['21', '29'], 'filament_density': ['1.26', '1.26']}
+        second = {**filament, 'filament_density': ['1.28', '1.28']}
+        good = {**actual, **process, 'printer_model': 'X1', 'filament_density': ['1.26', '1.26', '1.28', '1.28']}
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            for name, value in (('machine', {'printer_model': 'X1'}), ('process', process), ('filament1', first), ('filament2', second)):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            def errors(values):
+                with zipfile.ZipFile(p / 'out.3mf', 'w') as z:
+                    z.writestr('Metadata/plate_1.gcode', 'G28\n')
+                    z.writestr('Metadata/project_settings.config', json.dumps({**good, key: values}))
+                return verify_settings.verify(p / 'out.3mf', p, c)
+            self.assertEqual([], errors(['21', '29', '25', '40']))
+            for n in range(4):
+                wrong = ['21', '29', '25', '40']; wrong[n] = '2'
+                self.assertEqual(1, len(errors(wrong)), n)
+            self.assertTrue(errors(['25', '40', '21', '29']))  # the two filaments swapped
+            self.assertTrue(errors(['21', '29']))  # filament 2 missing
+        # One value per filament, or a layout it does not recognise: compared at the filament's own index, as before.
+        self.assertEqual([(['25', '40'], 1)], verify_settings._filament_values({key: ['21', '25']}, filament, key, 1))
+        self.assertEqual([(['25', '40'], 2)], verify_settings._filament_values(actual, filament, key, 2))
+
     def test_unknown_failure_and_bad_settings_cannot_pass_matrix(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp); ref = p / 'ref'; candidate = p / 'phone'; ref.mkdir(); candidate.mkdir()

@@ -1,0 +1,46 @@
+"""The settings pages hold every option Tab.cpp adds, whichever of its helpers adds it."""
+import pytest
+from pandy_equiv.layout import build, check
+
+SRC = '''
+void TabPrint::build()
+{
+    auto page = add_options_page(L("Quality"), "empty");
+        auto optgroup = page->new_optgroup(L("Layer height"), L"param_layer_height");
+        append_nozzle_scaled_option(optgroup, "layer_height", "layer-height");
+        append_multi_nozzle_auto_line(optgroup, "wall_loops");
+        optgroup->append_single_option_line("seam_gap", "Seam");
+        create_line_with_widget(optgroup.get(), "compatible_printers", "", nullptr);
+}
+
+void TabFilament::build_filament_page(const PageShp& page)
+{
+        auto optgroup = page->new_optgroup(L("Basic information"), L"param_information");
+        optgroup->append_single_option_line("filament_vendor");
+}
+
+void TabFilament::build()
+{
+    build_filament_page(add_options_page(L("Filament"), "spool"));
+    auto page = add_options_page(L("Cooling"), "empty");
+        m_fan = build_aux_fan_group(L("Auxiliary part cooling fan"),
+                                    "first_x_layer_fan_speed", "additional_cooling_fan_speed");
+}
+
+void Tab::other() {}
+'''
+
+
+def test_every_helper_is_read():
+    assert build(SRC, "TabPrint") == [{"page": "Quality", "groups": [{"title": "Layer height", "options": ["layer_height", "wall_loops", "seam_gap"]}]}]
+    assert build(SRC, "TabFilament") == [
+        {"page": "Filament", "groups": [{"title": "Basic information", "options": ["filament_vendor"]}]},
+        {"page": "Cooling", "groups": [{"title": "Auxiliary part cooling fan", "options": ["first_x_layer_fan_speed", "additional_cooling_fan_speed"]}]}]
+    for tab in ("TabPrint", "TabFilament"):
+        check(SRC, tab, build(SRC, tab))
+
+
+def test_an_unknown_helper_is_an_error_not_a_lost_setting():
+    src = SRC.replace("append_nozzle_scaled_option", "append_some_new_line")
+    with pytest.raises(SystemExit, match="layer_height"):
+        check(src, "TabPrint", build(src, "TabPrint"))

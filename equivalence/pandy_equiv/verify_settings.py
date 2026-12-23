@@ -85,5 +85,19 @@ def verify(output: Path, inputs: Path, case: dict) -> list[str]:
                     for n, item in enumerate(filament[key]):
                         check(key, item, n)
             else:
-                check(key, filament[key], i)
+                for want, position in _filament_values(actual, filament, key, i):
+                    check(key, want, position)
     return errors
+
+
+def _filament_values(actual, filament, key, i):
+    """Filament [i]'s expected values of [key], each with its position in the sliced settings. Settings with one value
+    per nozzle variant list every variant of filament 1, then of filament 2: filament_self_index names the filament."""
+    owners, variants = _values(actual.get('filament_self_index', [])), _values(actual.get('filament_extruder_variant', []))
+    values, names = _values(filament[key]), _values(filament.get('filament_extruder_variant', []))
+    if len(values) < 2 or len(values) != len(names) or not len(owners) == len(variants) == len(_values(actual.get(key, []))):
+        return [(filament[key], i)]
+    mine = [n for n, owner in enumerate(owners) if str(owner) == str(i + 1)]
+    if not mine or any(variants[n] not in names for n in mine):
+        return [(filament[key], i)]
+    return [(values[names.index(variants[n])], n) for n in mine]

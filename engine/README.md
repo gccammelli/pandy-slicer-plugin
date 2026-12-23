@@ -1,14 +1,14 @@
 # The slicing engine
 
 The Pandy Slicer plugin slices with **Bambu Studio's own command-line slicer**, `src/BambuStudio.cpp` of Bambu Studio
-02.08.02.61 (tag `v02.08.02.61`, commit `926a7192574bcb9b3a732e1ec59a46d79cb45466`), the release Pandy Slicer runs.
+02.09.02.65 (tag `v02.09.02.65`, commit `7aff212e8ab491fb29065973e65de5e5fe0918b8`), the release Pandy Slicer runs.
 Nothing in upstream's source is changed. What differs from Bambu's own Linux build is listed here in full.
 
 ## How it is built
 
 | | Official Linux build | Plugin engine |
 |---|---|---|
-| Source | tag v02.08.02.61 | same tree, unmodified (`third_party/bambustudio`) |
+| Source | tag v02.09.02.65 | same tree, unmodified (`third_party/bambustudio`) |
 | Compiler | GCC 13.3.0 (Ubuntu 24.04) | same: `gcc-13` / `aarch64-linux-gnu-gcc-13` 13.3.0-6ubuntu2~24.04.1 (`docker/Dockerfile`) |
 | Dependencies | `deps/` recipes, versions pinned there | same recipes, same versions (`build-deps.sh`) |
 | CMake | `BuildLinux.sh -s`: `-DSLIC3R_STATIC=1 -DSLIC3R_GTK=3 -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0` | same options, upstream's own `CMakeLists.txt` (`build-engine.sh`) |

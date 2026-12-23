@@ -78,6 +78,7 @@
  "alternate_extra_wall": {
   "category": "Strength",
   "label": "Alternate extra wall",
+  "mode": "comAdvanced",
   "tooltip": "Add an extra wall on alternating layers to improve layer bonding and part strength without the full cost of a permanent extra wall.",
   "type": "coBool"
  },
@@ -129,6 +130,10 @@
   "tooltip": "Filament unload time when printing with an N3F or N3S. For statistics only",
   "type": "coFloat"
  },
+ "ams_nozzle_idx": {
+  "mode": "comDevelop",
+  "type": "coInts"
+ },
  "apply_scarf_seam_on_circles": {
   "label": "Scarf Seam On Compensation Circles",
   "mode": "comAdvanced",
@@ -157,6 +162,30 @@
   "label": "Autosave",
   "tooltip": "Automatically export current configuration to the specified file.",
   "type": "coString"
+ },
+ "aux_fan_independent_control": {
+  "label": "Independent optional auxiliary fan control",
+  "mode": "comDevelop",
+  "tooltip": "Enable this if the printer has an optional auxiliary part cooling fan that can be adjusted separately from the standard one",
+  "type": "coBool"
+ },
+ "aux_fan_standard_side": {
+  "enum": [
+   "undefine",
+   "left",
+   "right",
+   "both"
+  ],
+  "enum_labels": [
+   "Undefine",
+   "Left",
+   "Right",
+   "Both"
+  ],
+  "label": "Standard auxiliary fan side",
+  "mode": "comDevelop",
+  "tooltip": "Physical side of the standard auxiliary part cooling fan. Only used to tell the two fans apart in the user interface",
+  "type": "coEnum"
  },
  "auxiliary_fan": {
   "label": "Auxiliary part cooling fan",
@@ -410,6 +439,15 @@
   "tooltip": "Set special cooling fan for the first certain layers.The part cooling fan of the first layer used to be closed ",
   "type": "coInts"
  },
+ "close_optional_fan_first_x_layers": {
+  "label": "For the first",
+  "max": 100000.0,
+  "min": 0.0,
+  "mode": "comSimple",
+  "sidetext": "layers",
+  "tooltip": "Set special optional auxiliary cooling fan for the first certain layers.",
+  "type": "coInts"
+ },
  "compatible_machine_expression_group": {
   "type": "coStrings"
  },
@@ -460,6 +498,86 @@
   ],
   "label": "Forward-compatibility rule when loading configurations from config files and project files (3MF, AMF).",
   "tooltip": "This version of BambuStudio may not understand configurations produced by the newest BambuStudio versions. ",
+  "type": "coEnum"
+ },
+ "conformal_hub_radius": {
+  "category": "Strength",
+  "label": "Center region radius",
+  "max": 200.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Radius of the center region that uses ordinary rectilinear infill; outside this circle the infill stays radial. ",
+  "type": "coFloat"
+ },
+ "conformal_infill": {
+  "category": "Strength",
+  "label": "Conformal infill",
+  "mode": "comAdvanced",
+  "tooltip": "Make sparse infill follow each layer's outline instead of using one set of parallel lines. ",
+  "type": "coBool"
+ },
+ "conformal_link_flip_layers": {
+  "category": "Strength",
+  "full_label": "Conformal reverse layers",
+  "label": "Reverse layers",
+  "max": 1000.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "layers",
+  "tooltip": "Number of consecutive layers that reverse the zigzag (start from the opposite rim). ",
+  "type": "coInt"
+ },
+ "conformal_link_keep_layers": {
+  "category": "Strength",
+  "full_label": "Conformal forward layers",
+  "label": "Forward layers",
+  "max": 1000.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "layers",
+  "tooltip": "Number of consecutive layers that keep the forward zigzag. ",
+  "type": "coInt"
+ },
+ "conformal_pole": {
+  "category": "Strength",
+  "enum": [
+   "layer",
+   "axis",
+   "bezier"
+  ],
+  "enum_labels": [
+   "Each layer",
+   "Axis",
+   "Smooth curve"
+  ],
+  "label": "Radial center",
+  "mode": "comAdvanced",
+  "tooltip": "Where the radial center comes from. Each layer picks a center on that slice. ",
+  "type": "coEnum"
+ },
+ "conformal_ray_count": {
+  "category": "Strength",
+  "label": "Radial line count",
+  "max": 1000.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "tooltip": "How many radial lines around the center. 0 uses the count from sparse infill density. ",
+  "type": "coInt"
+ },
+ "conformal_stagger": {
+  "category": "Strength",
+  "enum": [
+   "none",
+   "alternate"
+  ],
+  "enum_labels": [
+   "Off",
+   "Alternate"
+  ],
+  "label": "Layer stagger",
+  "mode": "comAdvanced",
+  "tooltip": "How neighboring layers are offset. Off stacks the same layout. ",
   "type": "coEnum"
  },
  "convert_unit": {
@@ -555,6 +673,13 @@
   "tooltip": "This option creates bridges for counterbore holes, allowing them to be printed without support. Available modes include:\n",
   "type": "coEnum"
  },
+ "cross_part_color_penetration": {
+  "category": "Strength",
+  "label": "Cross-part color penetration",
+  "mode": "comAdvanced",
+  "tooltip": "Allow top and bottom surface color penetration from a part to cross into adjacent parts. ",
+  "type": "coBool"
+ },
  "curr_bed_type": {
   "label": "Bed type",
   "mode": "comSimple",
@@ -644,6 +769,12 @@
   "label": " ",
   "tooltip": " ",
   "type": "coString"
+ },
+ "default_wipe_tower_pos": {
+  "label": "Default wipe tower position",
+  "mode": "comDevelop",
+  "tooltip": "Normalized default position of the wipe tower, each axis in [0,1] relative to bed width/depth.",
+  "type": "coPoint"
  },
  "deretraction_speed": {
   "full_label": "Deretraction Speed",
@@ -780,6 +911,24 @@
   "tooltip": "Speed of exhaust fan during printing.This speed will overwrite the speed in filament custom gcode",
   "type": "coInts"
  },
+ "effect_plate_temp": {
+  "full_label": "Bed temperature",
+  "label": "Other layers",
+  "max": 120.0,
+  "min": 0.0,
+  "sidetext": "\u00b0C",
+  "tooltip": "Bed temperature for layers except the initial one. ",
+  "type": "coInts"
+ },
+ "effect_plate_temp_initial_layer": {
+  "full_label": "Initial layer bed temperature",
+  "label": "Initial layer",
+  "max": 120.0,
+  "min": 0.0,
+  "sidetext": "\u00b0C",
+  "tooltip": "Bed temperature of the initial layer. ",
+  "type": "coInts"
+ },
  "elefant_foot_compensation": {
   "category": "Quality",
   "label": "Elephant foot compensation",
@@ -801,6 +950,7 @@
  "embedding_wall_into_infill": {
   "category": "Strength",
   "label": "Embedding the wall into the infill",
+  "mode": "comAdvanced",
   "tooltip": "Embedding the wall into parts where the wall loops are absent ensures that the wall connects seamlessly to the infill.",
   "type": "coBool"
  },
@@ -1087,6 +1237,18 @@
   "tooltip": "extruder nozzle count",
   "type": "coInts"
  },
+ "extruder_nozzle_diameter": {
+  "label": "extruder nozzle diameter",
+  "mode": "comDevelop",
+  "tooltip": "Per-slot nozzle diameter, flat list in physical nozzle order. Lets one extruder mix ",
+  "type": "coFloats"
+ },
+ "extruder_nozzle_slot": {
+  "label": "extruder nozzle slot",
+  "mode": "comDevelop",
+  "tooltip": "Physical slot index for each installed nozzle (flat list, same order as ",
+  "type": "coInts"
+ },
  "extruder_nozzle_stats": {
   "type": "coStrings"
  },
@@ -1288,11 +1450,18 @@
   "type": "coFloats"
  },
  "filament_dev_drying_cooling_temperature": {
+  "full_label": "Filament switch retraction length",
+  "label": "Filament switch retraction length",
   "mode": "comSimple",
   "type": "coFloats"
  },
  "filament_dev_drying_softening_temperature": {
   "type": "coFloats"
+ },
+ "filament_dev_value_count": {
+  "label": "Filament device value count",
+  "tooltip": "Filament device value count",
+  "type": "coStrings"
  },
  "filament_diameter": {
   "label": "Diameter",
@@ -1300,6 +1469,11 @@
   "sidetext": "mm",
   "tooltip": "Filament diameter is used to calculate extrusion in gcode, so it's important and should be accurate",
   "type": "coFloats"
+ },
+ "filament_diameter_map": {
+  "label": "Filament selected nozzle diameters",
+  "tooltip": "Per-filament explicitly selected nozzle diameter. Empty means not selected.",
+  "type": "coStrings"
  },
  "filament_end_gcode": {
   "label": "End G-code",
@@ -1354,6 +1528,12 @@
   "sidetext": "mm\u00b3/s",
   "tooltip": "Volumetric speed when flushing filament. 0 indicates the max volumetric speed",
   "type": "coFloats"
+ },
+ "filament_idle_travel_cooling_enabled": {
+  "label": "Idle travel cooling",
+  "mode": "comAdvanced",
+  "tooltip": "When filament change length is zero, perform idle travel cooling to help the nozzle cool down. Disabling this will turn off the heater directly without idle travel, which saves print time but may cause stringing for some materials.",
+  "type": "coBools"
  },
  "filament_ids": {
   "type": "coStrings"
@@ -1507,12 +1687,24 @@
   "tooltip": "To prevent oozing, the nozzle temperature will be cooled during ramming. Note: only a cooldown command and fan activation are triggered, reaching the target temperature is not guaranteed. 0 means disabled.",
   "type": "coInts"
  },
+ "filament_pre_heating_enabled": {
+  "label": "Pre-heating when extruder change",
+  "mode": "comAdvanced",
+  "tooltip": "Pre-heat the hotend during the idle period before an extruder change.",
+  "type": "coBools"
+ },
  "filament_preheat_temperature_delta": {
   "label": "Preheat temperature delta",
   "mode": "comDevelop",
   "sidetext": "\u00b0C",
   "tooltip": "Temperature delta applied during pre-heating before tool change.",
   "type": "coFloats"
+ },
+ "filament_prime_tower_speed_factor_curve": {
+  "label": "Prime tower speed factor curve",
+  "mode": "comDevelop",
+  "tooltip": "Controls the speed factor ramp when priming on the wipe tower after a tool change. ",
+  "type": "coStrings"
  },
  "filament_prime_volume": {
   "label": "Filament change",
@@ -1765,6 +1957,15 @@
   "tooltip": "Filter out gaps smaller than the threshold specified. Gaps smaller than this threshold will be ignored",
   "type": "coFloat"
  },
+ "fins_extrude_safe_temp": {
+  "label": "Fin extrude safe temperature",
+  "max": 350.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "\u00b0C",
+  "tooltip": "Safe hotend temperature for fin extrusion. 0 means disabled. Accessible in custom G-code via fins_extrude_safe_temp.",
+  "type": "coInts"
+ },
  "first_layer_print_sequence": {
   "label": "First layer print sequence",
   "max": 16.0,
@@ -1791,6 +1992,14 @@
   "min": 0.0,
   "sidetext": "%",
   "tooltip": "Special auxiliary cooling fan speed, effective only for the first x layers",
+  "type": "coFloats"
+ },
+ "first_x_layer_optional_fan_speed": {
+  "label": "Fan speed",
+  "max": 100.0,
+  "min": 0.0,
+  "sidetext": "%",
+  "tooltip": "Special optional auxiliary cooling fan speed, effective only for the first x layers",
   "type": "coFloats"
  },
  "first_x_layer_part_fan_speed": {
@@ -2036,6 +2245,9 @@
  "group_algo_with_time": {
   "type": "coBool"
  },
+ "handle_hotend_as_extruder": {
+  "type": "coBool"
+ },
  "has_filament_switcher": {
   "label": "Has filament switcher",
   "tooltip": "Whether a filament switcher is connected to the printer",
@@ -2177,6 +2389,9 @@
  "hotend_cooling_rate": {
   "type": "coFloats"
  },
+ "hotend_cooling_rate_on_rack": {
+  "type": "coFloats"
+ },
  "hotend_heating_rate": {
   "type": "coFloats"
  },
@@ -2189,6 +2404,11 @@
   "label": "Impact Strength Z",
   "mode": "comDevelop",
   "type": "coFloats"
+ },
+ "import_positions": {
+  "label": "Import arrange positions",
+  "tooltip": "Import model instance positions from a JSON file produced by arrange export",
+  "type": "coString"
  },
  "independent_support_layer_height": {
   "category": "Support",
@@ -2310,6 +2530,15 @@
   "tooltip": " ",
   "type": "coFloat"
  },
+ "initial_layer_infill_line_width": {
+  "category": "Quality",
+  "label": "Initial layer infill",
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Line width of the infill of initial layer, including sparse infill, solid infill and top surface. ",
+  "type": "coFloat"
+ },
  "initial_layer_infill_speed": {
   "label": "Initial layer infill",
   "min": 1.0,
@@ -2404,7 +2633,7 @@
   "category": "Advanced",
   "label": "Use beam interlocking",
   "mode": "comAdvanced",
-  "tooltip": "Generate interlocking beam structure at the locations where different filaments touch. This improves the adhesion between filaments, especially models printed in different materials.",
+  "tooltip": "Generate interlocking beam structure at the locations where different filaments touch, only between two parts that both enable this option. This improves the adhesion between filaments, especially models printed in different materials.",
   "type": "coBool"
  },
  "interlocking_beam_layer_count": {
@@ -2527,11 +2756,13 @@
   "category": "Quality",
   "enum": [
    "concentric",
-   "zig-zag"
+   "zig-zag",
+   "ironingarchimedeanspiral"
   ],
   "enum_labels": [
    "Concentric",
-   "Rectilinear"
+   "Rectilinear",
+   "Archimedean Chords"
   ],
   "label": "Ironing Pattern",
   "mode": "comAdvanced",
@@ -2599,7 +2830,6 @@
  "line_width": {
   "category": "Quality",
   "label": "Default",
-  "max": 10.0,
   "min": 0.0,
   "mode": "comAdvanced",
   "sidetext": "mm",
@@ -3071,6 +3301,9 @@
   "tooltip": "export 3mf with minimum size.",
   "type": "coBool"
  },
+ "min_temperature_when_ec": {
+  "type": "coFloats"
+ },
  "minimum_sparse_infill_area": {
   "category": "Strength",
   "label": "Minimum sparse infill threshold",
@@ -3098,6 +3331,13 @@
   "tooltip": "Maximum width of a segmented region. Zero disables this feature.",
   "type": "coFloat"
  },
+ "modifier_ignore_infill": {
+  "category": "Others",
+  "full_label": "Modifier ignore infill settings",
+  "label": "Ignore infill settings",
+  "tooltip": "Do not apply this modifier's infill settings (pattern, density, conformal infill, and related options). Walls and other overrides still apply. Infill is taken from the parent region.",
+  "type": "coBool"
+ },
  "monotonic_travel_into_wall": {
   "category": "Strength",
   "label": "Monotonic line travel extend",
@@ -3117,6 +3357,11 @@
   "label": "mtcpp",
   "tooltip": "max triangle count per plate for slicing.",
   "type": "coInt"
+ },
+ "multi_nozzle_diameter_mode": {
+  "label": "Multi nozzle diameter mode",
+  "tooltip": "Let one plate print with several nozzle diameters. When disabled, the machine is treated ",
+  "type": "coBool"
  },
  "no_check": {
   "label": "No check",
@@ -3156,7 +3401,6 @@
  "nozzle_temperature": {
   "full_label": "Nozzle temperature",
   "label": "Other layers",
-  "min": 0.0,
   "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature for layers after the initial one",
   "type": "coInts"
@@ -3164,7 +3408,6 @@
  "nozzle_temperature_initial_layer": {
   "full_label": "Initial layer nozzle temperature",
   "label": "Initial layer",
-  "min": 0.0,
   "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature to print initial layer when using this filament",
   "type": "coInts"
@@ -3172,6 +3415,7 @@
  "nozzle_temperature_range_high": {
   "label": "Max",
   "min": 0.0,
+  "readonly": true,
   "sidetext": "\u00b0C",
   "tooltip": "",
   "type": "coInts"
@@ -3179,29 +3423,10 @@
  "nozzle_temperature_range_low": {
   "label": "Min",
   "min": 0.0,
+  "readonly": true,
   "sidetext": "\u00b0C",
   "tooltip": "",
   "type": "coInts"
- },
- "nozzle_type": {
-  "enum": [
-   "undefine",
-   "hardened_steel",
-   "stainless_steel",
-   "tungsten_carbide",
-   "brass"
-  ],
-  "enum_labels": [
-   "Undefine",
-   "Hardened steel",
-   "Stainless steel",
-   "Tungsten carbide",
-   "Brass"
-  ],
-  "label": "Nozzle type",
-  "mode": "comDevelop",
-  "tooltip": "The metallic material of nozzle. This determines the abrasive resistance of nozzle, and ",
-  "type": "coEnums"
  },
  "nozzle_volume": {
   "label": "Nozzle volume",
@@ -3216,6 +3441,11 @@
   "mode": "comSimple",
   "type": "coEnums"
  },
+ "old_to_new_filament_map": {
+  "label": "Old to new filament map",
+  "tooltip": "One-to-one map from old 1-based filament ids to new 1-based ids. Length equals old filament count.",
+  "type": "coInts"
+ },
  "only_one_wall_first_layer": {
   "category": "Quality",
   "label": "Only one wall on first layer",
@@ -3227,6 +3457,23 @@
   "mode": "comDevelop",
   "tooltip": "This option will drop the temperature of the inactive extruders to prevent oozing. ",
   "type": "coBool"
+ },
+ "optional_cooling_fan_speed": {
+  "label": "Fan speed",
+  "max": 100.0,
+  "min": 0.0,
+  "mode": "comSimple",
+  "sidetext": "%",
+  "tooltip": "Speed of the optional auxiliary part cooling fan. It will run at this speed during printing except the first several layers ",
+  "type": "coInts"
+ },
+ "optional_fan_full_speed_layer": {
+  "label": "Full fan speed at layer",
+  "max": 100000.0,
+  "min": 0.0,
+  "mode": "comSimple",
+  "tooltip": "Optional auxiliary fan speed will be ramped up linearly from layer \"For the first\" to maximum at layer \"Full fan speed at layer\". \"Full fan speed at layer\" will be ignored if lower than \"For the first\", in which case the fan will be running at maximum allowed speed at layer \"For the first\" + 1.",
+  "type": "coInts"
  },
  "orient": {
   "label": "Orient Options",
@@ -3371,7 +3618,7 @@
   "min": 0.0,
   "mode": "comAdvanced",
   "sidetext": "mm/s",
-  "tooltip": "Speed of 100%% overhang wall which has 0 overlap with the lower layer.",
+  "tooltip": "Speed of 100% overhang wall which has 0 overlap with the lower layer.",
   "type": "coFloats"
  },
  "override_filament_scarf_seam_setting": {
@@ -3494,6 +3741,32 @@
   "tooltip": " ",
   "type": "coFloat"
  },
+ "periodic_modifier": {
+  "category": "Others",
+  "label": "Periodic modifier",
+  "tooltip": "Apply this modifier on a repeating layer cycle. On skipped layers it is ignored, as if this modifier were not there.",
+  "type": "coBool"
+ },
+ "periodic_modifier_apply_layers": {
+  "category": "Others",
+  "full_label": "Periodic modifier apply layers",
+  "label": "Apply for",
+  "max": 1000.0,
+  "min": 1.0,
+  "sidetext": "layers",
+  "tooltip": "Number of consecutive layers in each cycle on which this modifier is fully applied. The cycle starts at layer 0: first Apply for, then Skip for.",
+  "type": "coInt"
+ },
+ "periodic_modifier_skip_layers": {
+  "category": "Others",
+  "full_label": "Periodic modifier skip layers",
+  "label": "Skip for",
+  "max": 1000.0,
+  "min": 0.0,
+  "sidetext": "layers",
+  "tooltip": "Number of consecutive layers on which this modifier is not applied. 0 means the modifier is applied on every layer.",
+  "type": "coInt"
+ },
  "physical_extruder_map": {
   "label": "Map the logical extruder to physical extruder",
   "mode": "comDevelop",
@@ -3549,6 +3822,14 @@
   "tooltip": "Pressure advance(Klipper) AKA Linear advance factor(Marlin). Useless for Bambu Printer",
   "type": "coFloats"
  },
+ "prime_tower_acceleration": {
+  "label": "Acceleration",
+  "min": 0.0,
+  "mode": "comDevelop",
+  "sidetext": "mm/s\u00b2",
+  "tooltip": "The acceleration used for prime tower extrusions. Does not affect the first layer. 0 means using the global default acceleration.",
+  "type": "coFloat"
+ },
  "prime_tower_brim_width": {
   "enum": [
    "-1"
@@ -3577,6 +3858,13 @@
   "tooltip": "Positive values can increase the size of the rib wall, while negative values can reduce the size.",
   "type": "coFloat"
  },
+ "prime_tower_feedrate_factor": {
+  "label": "Prime tower feedrate factor",
+  "min": 0.01,
+  "mode": "comAdvanced",
+  "tooltip": "Feedrate scaling factor for prime/wipe tower extrusion when hotends are handled as extruders. ",
+  "type": "coFloat"
+ },
  "prime_tower_fillet_wall": {
   "label": "Fillet wall",
   "mode": "comAdvanced",
@@ -3584,7 +3872,9 @@
   "type": "coBool"
  },
  "prime_tower_flat_ironing": {
+  "label": "Flat ironing",
   "mode": "comAdvanced",
+  "tooltip": "Enable flat ironing for prime tower to smooth the top surface after wiping",
   "type": "coBool"
  },
  "prime_tower_infill_gap": {
@@ -3595,10 +3885,34 @@
   "tooltip": "Infill gap",
   "type": "coPercent"
  },
+ "prime_tower_ironing_speed": {
+  "label": "Ironing speed",
+  "max": 100.0,
+  "min": 1.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm/s",
+  "tooltip": "Speed of prime tower ironing movements",
+  "type": "coFloat"
+ },
  "prime_tower_lift_height": {
   "type": "coFloat"
  },
  "prime_tower_lift_speed": {
+  "type": "coFloat"
+ },
+ "prime_tower_line_ironing": {
+  "label": "Line ironing",
+  "mode": "comAdvanced",
+  "tooltip": "Enable line ironing for prime tower wipe paths",
+  "type": "coBool"
+ },
+ "prime_tower_line_width": {
+  "label": "Line width",
+  "max": 5.0,
+  "min": 0.0,
+  "mode": "comDevelop",
+  "sidetext": "mm",
+  "tooltip": "Line width for prime tower normal wiping paths. 0 means auto-calculated from nozzle diameter.",
   "type": "coFloat"
  },
  "prime_tower_max_speed": {
@@ -3609,9 +3923,18 @@
   "tooltip": "The maximum printing speed on the prime tower excluding ramming.",
   "type": "coFloat"
  },
+ "prime_tower_ramming_line_width": {
+  "label": "Ramming line width",
+  "max": 5.0,
+  "min": 0.0,
+  "mode": "comDevelop",
+  "sidetext": "mm",
+  "tooltip": "Line width for prime tower nozzle-change (ramming) paths. 0 means using the default mapping table.",
+  "type": "coFloat"
+ },
  "prime_tower_rib_wall": {
   "label": "Rib wall",
-  "mode": "comSimple",
+  "mode": "comAdvanced",
   "tooltip": "The wall of prime tower will add four ribs and make its ",
   "type": "coBool"
  },
@@ -3624,11 +3947,94 @@
   "tooltip": "Rib width is always less than half the prime tower side length.",
   "type": "coFloat"
  },
+ "prime_tower_side_scrape": {
+  "label": "Side scrape after tool change",
+  "mode": "comAdvanced",
+  "tooltip": "After a tool change and before the wipe line, move the nozzle to the prime tower side wall and ",
+  "type": "coBool"
+ },
+ "prime_tower_side_scrape_along_length": {
+  "label": "Side scrape along-wall length",
+  "max": 50.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Upper bound for the empty travel along the side wall performed right after the diagonal ",
+  "type": "coFloat"
+ },
+ "prime_tower_side_scrape_face": {
+  "label": "Side scrape walls",
+  "mode": "comAdvanced",
+  "tooltip": "Which pair of opposite prime tower walls the diagonal scrape runs on. ",
+  "type": "coEnum"
+ },
+ "prime_tower_side_scrape_height": {
+  "label": "Side scrape lift height",
+  "max": 10.0,
+  "min": 0.1,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "How far the nozzle descends below the current wipe-tower top before the ",
+  "type": "coFloat"
+ },
+ "prime_tower_side_scrape_length": {
+  "label": "Side scrape length",
+  "max": 20.0,
+  "min": 0.1,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Horizontal distance the nozzle travels inward from the prime tower side wall during the diagonal scrape.",
+  "type": "coFloat"
+ },
+ "prime_tower_side_scrape_point_spacing": {
+  "label": "Side scrape point spacing",
+  "max": 50.0,
+  "min": 0.5,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Target distance between consecutive side scrape start points along one side wall. ",
+  "type": "coFloat"
+ },
+ "prime_tower_side_scrape_speed": {
+  "label": "Side scrape speed",
+  "max": 2000.0,
+  "min": 1.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm/s",
+  "tooltip": "Movement speed of the diagonal side scrape.",
+  "type": "coFloat"
+ },
+ "prime_tower_side_scrape_wall_gap": {
+  "label": "Side scrape wall gap",
+  "max": 10.0,
+  "min": -2.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Distance kept between the diagonal side scrape line and the prime tower outer wall. ",
+  "type": "coFloat"
+ },
  "prime_tower_skip_points": {
   "label": "Skip points",
   "mode": "comAdvanced",
   "tooltip": "The wall of prime tower will skip the start points of wipe path",
   "type": "coBool"
+ },
+ "prime_tower_tail_slowdown_volume": {
+  "label": "Tail slowdown volume",
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm\u00b3",
+  "tooltip": "Only the final part printed each time before the toolhead leaves the prime tower, measured as this extruded volume, is slowed down by the tail speed factor; the rest keeps the normal tower speed. That trailing part may be the outer wall, a tool-change wipe or infill. Set to 0 to slow down the whole tower path of each visit. Does not affect the first layer.",
+  "type": "coFloat"
+ },
+ "prime_tower_tail_speed_factor": {
+  "label": "Tail speed factor",
+  "max": 100.0,
+  "min": 10.0,
+  "mode": "comAdvanced",
+  "sidetext": "%",
+  "tooltip": "Scale the printing speed of the last section printed each time before the toolhead leaves the prime tower (the length is set by the tail slowdown volume) relative to the tower printing speed. That trailing section may be the outer wall, a tool-change wipe or infill, whichever comes last. Lower values slow it down to soften the flow change when moving back to the model. Does not affect the first layer.",
+  "type": "coPercent"
  },
  "prime_tower_width": {
   "label": "Width",
@@ -3636,6 +4042,22 @@
   "mode": "comSimple",
   "sidetext": "mm",
   "tooltip": "Width of prime tower",
+  "type": "coFloat"
+ },
+ "prime_tower_wipe_distance": {
+  "label": "Wipe distance",
+  "min": 0.0,
+  "mode": "comDevelop",
+  "sidetext": "mm",
+  "tooltip": "The wipe path distance during tool change. 0 means using the filament-level wipe distance.",
+  "type": "coFloat"
+ },
+ "prime_tower_wipe_speed": {
+  "label": "Wipe speed",
+  "min": 0.0,
+  "mode": "comDevelop",
+  "sidetext": "mm/s",
+  "tooltip": "The speed of wipe movement before printing on the prime tower during tool change. 0 means using prime tower max speed.",
   "type": "coFloat"
  },
  "prime_volume": {
@@ -3751,6 +4173,9 @@
   "tooltip": "You can put your notes regarding the printer here.",
   "type": "coString"
  },
+ "printer_nozzle_diameter_mode": {
+  "type": "coString"
+ },
  "printer_settings_id": {
   "type": "coString"
  },
@@ -3849,6 +4274,27 @@
   "mode": "comAdvanced",
   "tooltip": "You can put your notes regarding the process here.",
   "type": "coString"
+ },
+ "process_nozzle_diameter_mode": {
+  "type": "coString"
+ },
+ "project_support_bottom_z_distance": {
+  "category": "Support",
+  "label": "Bottom Z distance",
+  "min": -1.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "The z gap between the bottom support interface and object. -1 means auto: the gap follows ",
+  "type": "coFloat"
+ },
+ "project_support_top_z_distance": {
+  "category": "Support",
+  "label": "Top Z distance",
+  "min": -1.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "The z gap between the top support interface and object. -1 means auto: the gap follows ",
+  "type": "coFloat"
  },
  "raft_contact_distance": {
   "category": "Support",
@@ -4115,6 +4561,16 @@
   "sidetext": "\u00b0",
   "tooltip": "This option sets the threshold angle for applying a conditional scarf joint seam.\nIf the seam angle within the perimeter loop ",
   "type": "coInt"
+ },
+ "seam_embedded_headroom": {
+  "category": "Quality",
+  "label": "Embedded seam headroom",
+  "max": 100.0,
+  "min": 0.0,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "When a seam can be hidden inside the print (e.g. at the joint of two materials), prefer the seam position that ",
+  "type": "coFloat"
  },
  "seam_gap": {
   "category": "Quality",
@@ -4702,6 +5158,13 @@
   "readonly": true,
   "tooltip": "The start and end points which are from cutter area to garbage can.",
   "type": "coPoints"
+ },
+ "sub_top_surface_pattern": {
+  "category": "Strength",
+  "label": "Sub-top surface pattern",
+  "mode": "comAdvanced",
+  "tooltip": "Line pattern of the solid layer that supports a visible top surface. Its lines can print through and mark the top, so a monotonic pattern gives the smoothest result. The whole solid area that a top surface reaches uses this pattern, not only the part directly beneath it.",
+  "type": "coEnum"
  },
  "supertack_plate_temp": {
   "full_label": "Bed temperature",
@@ -5297,11 +5760,22 @@
   "tooltip": "Render with a software renderer. The bundled MESA software renderer is loaded instead of the default OpenGL driver.",
   "type": "coBool"
  },
+ "switch_process": {
+  "label": "Switch process by layer height",
+  "tooltip": "When switching machine, load the new machine's system process with the same layer height, ",
+  "type": "coBool"
+ },
  "symmetric_infill_y_axis": {
   "category": "Strength",
   "label": "Symmetric infill y axis",
   "mode": "comAdvanced",
   "tooltip": "If the model has two parts that are symmetric about the y-axis,",
+  "type": "coBool"
+ },
+ "sync_auxiliary_fan_to_second_fan": {
+  "label": "Sync auxiliary fan to second fan",
+  "mode": "comDevelop",
+  "tooltip": "Enable this if the printer has a second auxiliary part cooling fan that should use the same speed as the auxiliary fan",
   "type": "coBool"
  },
  "temperature_vitrification": {
@@ -5355,7 +5829,7 @@
  "timelapse_type": {
   "label": "Timelapse",
   "mode": "comSimple",
-  "tooltip": "If smooth or traditional mode is selected, a timelapse video will be generated for each print. ",
+  "tooltip": "If smooth or instant mode is selected, a timelapse video will be generated for each print. ",
   "type": "coEnum"
  },
  "top_area_threshold": {
@@ -5458,6 +5932,7 @@
    "zig-zag",
    "monotonic",
    "monotonicline",
+   "globalmonotonicline",
    "alignedrectilinear",
    "hilbertcurve",
    "archimedeanchords",
@@ -5468,6 +5943,7 @@
    "Rectilinear",
    "Monotonic",
    "Monotonic line",
+   "Global monotonic line",
    "Aligned Rectilinear",
    "Hilbert Curve",
    "Archimedean Chords",
@@ -5571,6 +6047,16 @@
   "mode": "comAdvanced",
   "sidetext": "mm",
   "tooltip": "This setting determines the distance between neighboring tree support nodes.",
+  "type": "coFloat"
+ },
+ "tree_support_tip_diameter": {
+  "category": "Support",
+  "label": "Tip diameter",
+  "max": 10.0,
+  "min": 0.1,
+  "mode": "comAdvanced",
+  "sidetext": "mm",
+  "tooltip": "Diameter a support branch starts with where it touches the overhang. A thicker tip is ",
   "type": "coFloat"
  },
  "tree_support_wall_count": {

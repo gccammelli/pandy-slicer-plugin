@@ -59,7 +59,7 @@ if (PANDY_STATIC_EXE)
 endif ()
 
 # Same source and link line as upstream's BambuStudio executable (src/CMakeLists.txt), minus libslic3r_gui.
-add_executable(pandy-engine ${PANDY_UPSTREAM_SRC}/BambuStudio.cpp $<TARGET_OBJECTS:pandy_gui_subset>
+add_executable(pandy-engine ${PANDY_UPSTREAM_SRC}/BambuStudio.cpp ${PANDY_UPSTREAM_SRC}/CLIUtils.cpp $<TARGET_OBJECTS:pandy_gui_subset>
     ${PANDY_ENGINE_DIR}/headless.c ${PANDY_TRAPS} $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/gtk-headless.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-location.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-start.c>)
 pandy_mirror(pandy-engine BambuStudio)
 target_include_directories(pandy-engine PRIVATE ${_extra_includes})

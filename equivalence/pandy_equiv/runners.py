@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-REFERENCE_IMAGE = "pandy-studio-reference:02.08.02.61"
+REFERENCE_IMAGE = "pandy-studio-reference:02.09.02.65"
 BUILD_IMAGE = "pandy-studio-build"
 SUDO = ["sudo", "-n"] if os.geteuid() != 0 else []
 
@@ -76,7 +76,7 @@ def _finish(work: Path, out_dir: Path, p, t0) -> Run:
 
 
 class Reference(Runner):
-    """The official Bambu Studio 02.08.02.61 AppImage, in Pandy Slicer's image (its Dockerfile pins the download's
+    """The official Bambu Studio 02.09.02.65 AppImage, in Pandy Slicer's image (its Dockerfile pins the download's
     SHA-256): what Pandy Slicer runs, and what every candidate must match byte for byte."""
     name = "reference"
 

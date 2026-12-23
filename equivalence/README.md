@@ -126,6 +126,9 @@ and 20 official runs of each smoke case:
   objects are printed, speeds, fan and estimates.
 * With `detect_floating_vertical_shell` off, all 30 cases were byte-identical in 5 runs out of 5, and the official
   build gave one output per case. That is the `smoke-stable` suite: use it to decide whether an engine is right.
+* The arm64 engine on a phone (OnePlus 3) gives the same picture: identical with that detection off, and with it on, every
+  miss differs in those paths and what follows from them. It hits an official output less often, 72% against 81% (five
+  objects left out), so it favours other variants than the official build does.
 
 That detection reads memory it has already freed ([the investigation](../docs/equivalence/floating-shell-memory.md)); the
 code is unchanged in 02.09.02.65.

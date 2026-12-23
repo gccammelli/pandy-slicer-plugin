@@ -39,6 +39,8 @@ class OrcaJobTest {
         assertTrue(OrcaJob.outcome("""{"return_code":0,"warnings":[$floating]}""")!!.ok)
         assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[$floating,{"class":"config_value_substituted"}]}""")!!.ok)
         assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":["x"]}""")!!.ok)
+        for (text in listOf("", ",\"text\":null", ",\"text\":\" \"", ",\"text\":{}"))
+            assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[{"class":"slicing_warning_non_critical"$text}]}""")!!.ok, text)
         assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[{"text":"no class"}]}""")!!.ok)
     }
 

@@ -41,6 +41,13 @@ object SliceWarnings {
     }
 
     /**
+     * [warnings], or null when there may have been some that weren't seen: Bambu's come from its log, so none means none
+     * only when the log was read to its end ([logRead]). Orca's result.json has them all.
+     */
+    fun known(kind: EngineKind, warnings: List<String>, logRead: Boolean): List<String>? =
+        warnings.takeIf { it.isNotEmpty() || logRead || kind == EngineKind.ORCA }
+
+    /**
      * Why a plate was refused, when result.json has more than its general error text (layers with nothing to print). Only
      * the refused plate's own message counts, and only for the slicing error it comes with: after any other failure the
      * same field can hold a mere warning (floating regions).

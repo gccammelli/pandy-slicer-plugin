@@ -40,7 +40,8 @@ class SliceWarningsTest {
 
     @Test fun aRefusedPlateGivesItsOwnReason() {
         val gap = "Object can't be printed for empty layer between 10 and 14.2."
-        assertEquals(SliceOutcome(-100, gap), SliceOutcome.parse(bambu(gap, -100)))
+        val orcaGap = "The object has empty layers between 10 and 14.2 and can’t be printed."
+        for (reason in listOf(gap, orcaGap)) assertEquals(SliceOutcome(-100, reason), SliceOutcome.parse(bambu(reason, -100)))
         assertEquals(SliceOutcome(-100, "Failed slicing the model."), SliceOutcome.parse(bambu("", -100)))
         assertEquals(SliceOutcome(0, "Failed slicing the model."), SliceOutcome.parse(bambu(gap)), "a good slice keeps its result")
     }
@@ -56,6 +57,13 @@ class SliceWarningsTest {
     @Test fun manyOrLongWarningsStayBounded() {
         val many = SliceWarnings.collect(null, List(50) { "$it " + "x".repeat(2000) })
         assertEquals(20, many.size); assertEquals(500, many.maxOf { it.length })
+    }
+
+    @Test fun noWarningsIsOnlyClaimedWhenTheyCouldBeSeen() {
+        assertEquals(emptyList(), SliceWarnings.known(EngineKind.BAMBU, emptyList(), logRead = true))
+        assertNull(SliceWarnings.known(EngineKind.BAMBU, emptyList(), logRead = false))
+        assertEquals(listOf(floating), SliceWarnings.known(EngineKind.BAMBU, listOf(floating), logRead = false), "what was seen is still shown")
+        assertEquals(emptyList(), SliceWarnings.known(EngineKind.ORCA, emptyList(), logRead = false), "its result.json has them all")
     }
 
     @Test fun onlyBambuNeedsAskingToLogThem() {

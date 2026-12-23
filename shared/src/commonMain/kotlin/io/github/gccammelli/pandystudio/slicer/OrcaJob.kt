@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -25,8 +26,10 @@ object OrcaJob {
         val result = SliceOutcome.parse(text) ?: return null
         if (!result.ok) return result
         val warnings = runCatching { Json.parseToJsonElement(text!!).jsonObject["warnings"] as? JsonArray }.getOrNull()
+        // One without a readable text couldn't be shown, so it isn't passed over either.
         val confirmed = warnings != null && warnings.all { w ->
-            runCatching { w.jsonObject["class"]?.jsonPrimitive?.content }.getOrNull() == SliceWarnings.ORCA_CLASS
+            runCatching { w.jsonObject["class"]?.jsonPrimitive?.content == SliceWarnings.ORCA_CLASS &&
+                !w.jsonObject["text"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }.getOrDefault(false)
         }
         return if (confirmed) result else
             SliceOutcome(-1, "Orca reported warnings or could not confirm the requested settings. Check the slice log.")

@@ -1,4 +1,4 @@
-"""Runs agy (Gemini on an Antigravity plan) as a reviewer that can read one folder and nothing else (tools/gate/README.md).
+"""Runs agy (Gemini or Claude on an Antigravity plan) as a reviewer that can read one folder and nothing else (tools/gate/README.md).
 
 agy's own sandbox doesn't hold it: a model could still write files, run commands and open web pages. So it runs in a container
 without a network, and this file is mounted there twice: as `inside`, next to agy, and as `proxy`, the only way out. Whatever
@@ -71,9 +71,11 @@ def leaks(text: str, secret: set) -> bool:
     return any(p in form for form in forms for p in wanted)
 
 
-def weekly_left() -> int:
+def weekly_left(model: str) -> int:
+    """Percent; each maker's models share a quota of their own."""
+    group = "Gemini Models" if model.startswith("gemini-") else "Claude and GPT models"
     said = subprocess.run([str(AGY), "usage"], capture_output=True, text=True, timeout=120).stdout
-    found = re.search(r"(?m)^Gemini Models\s+Weekly Limit Remaining\s+(\d+)%", said)
+    found = re.search(rf"(?m)^{group}\s+Weekly Limit Remaining\s+(\d+)%", said)
     return int(found[1]) if found else 0
 
 
@@ -86,7 +88,7 @@ def ask(model: str, prompt: str, folder: Path, timeout: int = 1800) -> str:
 
 
 def answer(model: str, prompt: str, folder: Path, timeout: int) -> str:
-    if (left := weekly_left()) <= KEEP + 1:
+    if (left := weekly_left(model)) <= KEEP + 1:
         raise NoReview(f"{left}% of the weekly quota is left")
     sign_in = SIGN_IN.read_text()
     secret, name, user = pieces(sign_in), f"pandy-review-{secrets.token_hex(4)}", f"{os.getuid()}:{os.getgid()}"

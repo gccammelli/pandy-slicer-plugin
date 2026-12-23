@@ -37,7 +37,8 @@ REPO = "gccammelli/pandy-slicer-plugin"
 STATE = Path.home() / ".local/state/pandy-gate"
 PRIVATE_TERMS = Path.home() / ".config/private-terms.txt"
 MODELS = ("opencode-go/gpt-6-luna", "opencode-go/glm-5.3-flash", "opencode-go/deepseek-v4.1-flash")
-OTHER_MODELS = ("opencode/deepseek-v4.1-flash-free", "agy/gemini-4-neon-high")  # when asked for by name
+OTHER_MODELS = ("opencode/deepseek-v4.1-flash-free", "agy/gemini-4-neon-high", "agy/claude-opus-5-5-high")  # when asked for by name; only
+# one by Claude, which also writes the code: the other review has to come from another maker
 OPENCODE = Path.home() / ".opencode/bin/opencode"
 TEST_PACKAGE = "io.github.gccammelli.pandy.slicer.testbed"
 TEST_APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"

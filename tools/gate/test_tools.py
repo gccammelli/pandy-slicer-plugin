@@ -157,7 +157,7 @@ class ConfinedTest(unittest.TestCase):
                 raise error
             return subprocess.CompletedProcess(command, code, stdout, "")
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), weekly_left=lambda: left), \
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(confined, SIGN_IN=Path(tmp, "token"), AGY=Path(tmp, "agy"), weekly_left=lambda _: left), \
                 mock.patch.multiple(confined.subprocess, run=run, Popen=Proxy), mock.patch.object(confined.time, "sleep"):
             Path(tmp, "token").write_text(sign_in or json.dumps({"token": {"access_token": self.SECRET}}))
             return confined.ask("m", "p", Path("/copy")), commands
@@ -182,6 +182,13 @@ class ConfinedTest(unittest.TestCase):
                        {"stdout": json.dumps({"status": "SUCCESS", "response": f"it is {self.SECRET[5:20]}"})}):
             with self.subTest(change), self.assertRaises(confined.NoReview):
                 self.ask(**change)
+
+    def test_each_model_has_its_makers_quota(self):
+        said = "Gemini Models\tWeekly Limit Remaining\t10%\tx\nGemini Models\tFive Hour Limit Remaining\t99%\tx\nClaude and GPT models\tWeekly Limit Remaining\t70%\tx\n"
+        for text, model, left in ((said, "gemini-4-neon-high", 10), (said, "claude-opus-5-5-high", 70), ("", "claude-opus-5-5-high", 0)):
+            with mock.patch.object(confined.subprocess, "run", return_value=subprocess.CompletedProcess((), 0, text)):
+                self.assertEqual(left, confined.weekly_left(model))
+        self.assertEqual(1, sum("claude" in m for m in evidence.MODELS + evidence.OTHER_MODELS), "two by Claude could otherwise be the two reviews")
 
     def test_sign_in_data_is_found_in_disguise(self):
         secret, raw = confined.pieces(json.dumps({"t": self.SECRET})), self.SECRET.encode()

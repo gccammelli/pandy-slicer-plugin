@@ -46,7 +46,7 @@ build can't stand in for it. The phone needs both engines, so keep one checkout 
 For someone else's pull request, read the change first, then run main's copy of these tools on it with
 `PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved that commit, because its code would run with this account.
 
-`review --model` picks the reviewers. `agy/gemini-4-neon-high` is Gemini on an Antigravity plan. agy's own sandbox lets a model
+`review --model` picks the reviewers. The `agy/` ones are Gemini and Claude on an Antigravity plan. agy's own sandbox lets a model
 write files, run commands and go online, so `confined.py` runs it in a container (it needs Docker and the image named there): no
 network but a proxy to four Google hosts, no privileges, a read-only disk, and an agent that can only read the review copy. It
 never uses paid credits or the last 5% of the weekly quota. If any part of this fails, there is no review.

@@ -25,4 +25,6 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$J
     have=\$(ninja -C build/$ARCH/deps -t targets all | cut -d: -f1)
     want=''; for t in $TARGETS; do echo \"\$have\" | grep -qx \$t && want=\"\$want \$t\"; done
     echo \"Building:\$want\"
+    # zlib first: FreeType's recipe doesn't wait for it, and embeds a second copy of zlib when it isn't there yet.
+    case \"\$want\" in *dep_ZLIB*) cmake --build build/$ARCH/deps --target dep_ZLIB ;; esac
     cmake --build build/$ARCH/deps --target \$want"

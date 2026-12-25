@@ -10,7 +10,7 @@ The plugin does not imitate the desktop slicers: it runs them.
 | Engine | Source | Notes |
 |---|---|---|
 | Bambu Studio 02.09.02.65 (default) | Bambu Lab's published source | [engine/README.md](engine/README.md) |
-| OrcaSlicer 2.5.0 | pinned upstream commit, unmodified | [engine/orca/README.md](engine/orca/README.md) |
+| OrcaSlicer 2.5.4 | pinned upstream commit, unmodified | [engine/orca/README.md](engine/orca/README.md) |
 
 Each engine is its command-line slicer built with the same compiler and libraries as the official Linux build, with
 its own profiles and resources. The G-code is compared with the official desktop build: Bambu Studio over a matrix of

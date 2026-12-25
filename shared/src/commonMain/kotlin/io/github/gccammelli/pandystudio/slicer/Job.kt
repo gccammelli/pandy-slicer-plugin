@@ -109,7 +109,7 @@ data class SliceJob(
         /** Extruders a printer has at most (the H2D and X2D have two). */
         const val MAX_EXTRUDERS = 2
         /**
-         * The nozzle flow types both engines know (Bambu Studio 02.09.02.65's and OrcaSlicer 2.5.0's `nozzle_volume_type`).
+         * The nozzle flow types both engines know (Bambu Studio 02.09.02.65's and OrcaSlicer 2.5.4's `nozzle_volume_type`).
          * "Hybrid" is the GUI's mix of several nozzles on one extruder, and Orca's "Extra High Flow" is unknown to Bambu.
          */
         val NOZZLE_VOLUME_TYPES = setOf("Standard", "High Flow", "TPU High Flow", "E3D High Flow")

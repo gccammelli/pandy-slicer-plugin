@@ -10,7 +10,7 @@ enum class EngineKind(
     val supportsServer: Boolean,
 ) {
     BAMBU("bambu", "Bambu Studio", "02.09.02.65", "libpandy_engine.so", "engine-resources", true),
-    ORCA("orca", "OrcaSlicer", "2.5.0", "libpandy_orca.so", "orca-resources", false);
+    ORCA("orca", "OrcaSlicer", "2.5.4", "libpandy_orca.so", "orca-resources", false);
 
     val profileRoot: String get() = if (this == ORCA) "pandy/editor" else "resources"
 

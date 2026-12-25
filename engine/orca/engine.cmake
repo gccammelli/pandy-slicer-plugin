@@ -68,14 +68,14 @@ endif ()
 
 # Same source and link line as upstream's OrcaSlicer executable (src/CMakeLists.txt), minus libslic3r_gui.
 add_executable(pandy-engine ${PANDY_UPSTREAM_SRC}/OrcaSlicer.cpp $<TARGET_OBJECTS:pandy_gui_subset>
-    ${PANDY_ENGINE_DIR}/headless.c ${PANDY_TRAPS} $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/gtk-headless.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-location.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-start.c>)
+    ${PANDY_ENGINE_DIR}/headless.c ${CMAKE_CURRENT_LIST_DIR}/headless.c ${PANDY_TRAPS} $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/gtk-headless.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-location.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-start.c>)
 pandy_mirror(pandy-engine OrcaSlicer)
 target_include_directories(pandy-engine PRIVATE $<TARGET_PROPERTY:pandy_gui_subset,INCLUDE_DIRECTORIES>)
 target_include_directories(pandy-engine PRIVATE ${_extra_includes})
 if (PANDY_STATIC_EXE)
     target_include_directories(pandy-engine BEFORE PRIVATE ${CMAKE_BINARY_DIR}/pandy-wx-setup)
 endif ()
-set_source_files_properties(${PANDY_ENGINE_DIR}/headless.c ${PANDY_ENGINE_DIR}/gtk-headless.c ${PANDY_ENGINE_DIR}/android-location.c ${PANDY_ENGINE_DIR}/android-start.c ${PANDY_TRAPS} PROPERTIES COMPILE_DEFINITIONS "" INCLUDE_DIRECTORIES "")
+set_source_files_properties(${PANDY_ENGINE_DIR}/headless.c ${CMAKE_CURRENT_LIST_DIR}/headless.c ${PANDY_ENGINE_DIR}/gtk-headless.c ${PANDY_ENGINE_DIR}/android-location.c ${PANDY_ENGINE_DIR}/android-start.c ${PANDY_TRAPS} PROPERTIES COMPILE_DEFINITIONS "" INCLUDE_DIRECTORIES "")
 target_link_libraries(pandy-engine libslic3r cereal::cereal ${CMAKE_DL_LIBS} -lstdc++ Threads::Threads)
 # OpenSSL: the 3MF writer hashes each plate's G-code (MD5) for the .md5 file. Upstream links it through
 # libslic3r_gui; here it is linked directly.

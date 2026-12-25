@@ -620,6 +620,7 @@ class GuardTest(unittest.TestCase):
                             f"cd {tmp}/other; cd ../ours; {approve}", f"bash -c 'cd {tmp}/ours && {approve}'", f'cd "$FOLDER" && {approve}', f"cd {tmp}/other && ls; {approve}", f"gh pr view 7 -R gccammelli/pandy && {approve}",
                             f"git -C {tmp}/other fetch; {approve}", f"gh api --method PUT '{api}/environments/release' -F deployment_branch_policy=null",
                             f"gh api -X DELETE {api}/environments/release/deployment-branch-policies/1", "gh api graphql -F query=@approval.graphql", "gh api graphql --field query=@-",
+                            "gh api graphql -f query='mutation($body: PullRequestReviewEvent!) { addPullRequestReview(input: {event: $body}) { clientMutationId } }' -F body=@event.txt",
                             f"gh api {api}/pulls/7/reviews -F event=@event.txt", f"gh api {api}/issues/7/labels -F labels[]=@labels.txt", "gh api graphql -f query='mutation { deleteRepositoryRuleset(input: {}) { id } }'",
                             "gh secret set RELEASE_KEY --env release", "gh repo edit --enable-merge-commit", "gh release upload v0.1.7 a.apk --clobber", "gh release new v0.1.8 a.apk", "gh pr merge 5 --admin=true",
                             "git push origin tag v0.1.8", "git push --mirror", "git push origin tags/v0.1.7", "git push origin --delete tags/v0.1.6", "git push origin 'refs/*:refs/*'", "git -c push.followTags=true push origin main",

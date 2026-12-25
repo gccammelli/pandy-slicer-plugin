@@ -74,9 +74,9 @@ def endpoint_of(words: list) -> str:
 def api(words: list):
     endpoint, fields = endpoint_of(words), values(words, *FIELDS)
     method = ([m.upper() for m in values(words, "-X", "--method")] or ["POST" if fields else "GET"])[-1]
-    # A typed field's value can come from a file as well: -F query=@file, or @- for standard input. A body is only text.
-    said, unseen = " ".join([endpoint, *fields]), values(words, "--input") + [f for f in values(words, "-F", "--field") if "=@" in f and not f.startswith("body=")]
     graphql = endpoint == "graphql"
+    # A typed field's value can come from a file as well: -F query=@file, or @- for standard input. In REST a body is only text.
+    said, unseen = " ".join([endpoint, *fields]), values(words, "--input") + [f for f in values(words, "-F", "--field") if "=@" in f and (graphql or not f.startswith("body="))]
     if method == "GET" or re.search(r"/comments(/\d+)?$", endpoint) or graphql and not unseen and "mutation" not in said:
         return None
     if re.search(r"/(rulesets|branches/[^/]+/protection|environments|keys|actions/(permissions|secrets|variables))\b", endpoint) or re.fullmatch(r"repos/[^/]+/[^/]+", endpoint):

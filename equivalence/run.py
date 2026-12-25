@@ -10,8 +10,8 @@ candidate (the Pandy Studio engine), then requires byte-identical G-code.
   run.py check --suite random:SEED:COUNT --candidate aarch64
 
 A case passes when both runs succeed and every plate's G-code is identical, or when both fail with the same
-return code (an invalid setting must be refused the same way). Results: build/equiv/<run>/results.jsonl and
-report.md, plus cached reference outputs under build/equiv/reference/. Multiple reference runs reveal the official
+return code (an invalid setting must be refused the same way). A run that ends with an error never counts as
+sliced. Results: build/equiv/<run>/results.jsonl and report.md, plus cached reference outputs under build/equiv/reference/. Multiple reference runs reveal the official
 slicer's own run-to-run variation; byte equivalence requires a match to at least one reference run."""
 import argparse
 import concurrent.futures as cf
@@ -80,6 +80,8 @@ def outcome(run_dir: Path, rc: int, inputs=None, case=None, seed=None) -> dict:
     errors = verify_settings.verify(output, inputs, case) if output.exists() and inputs is not None and case is not None else []
     if output.exists() and res.get("return_code") != 0:
         errors.append("output exists without a successful slicer result")
+    if output.exists() and rc != 0:
+        errors.append(f"output exists, but the slicer ended with {rc}")
     if output.exists() and seed is not None:
         trace = run_dir / runners.RANDOM_TRACE
         used = trace.read_text() if trace.exists() else ""
@@ -163,10 +165,10 @@ def judge_seeds(case, ref, cand, run_dir):
     row, walls = None, {"reference": [], "candidate": []}
     for k, seed in enumerate(case["seeds"]):
         rdir, ro = reference_run(ref, case, inputs, args, k)
-        cdir = run_dir / "candidate" / case["id"] / (f"seed{seed}" if k else "")  # the first where every case has its own
+        cdir = run_dir / "candidate" / case["id"] / (f"seed{seed}" if k else "")  # the first where every case has its own; evidence.py looks here
         cr = cand.run(inputs, args, cdir, seed=seed)
         co = outcome(cdir, cr.returncode, inputs, case, seed) | {"seconds": round(cr.seconds, 2)}
-        row = row or {"id": case["id"], "note": case["note"], "args": args, "reference": ro, "candidate": co, "status": "pass", "why": [],
+        row = row or {"id": case["id"], "note": case["note"], "seeds": case["seeds"], "args": args, "reference": ro, "candidate": co, "status": "pass", "why": [],
                       "compare": {"gcode_identical": True, "gcode": {}}}
         for name, side in (("reference", ro), ("candidate", co)):
             row[name] = {**row[name], "sliced": row[name]["sliced"] and side["sliced"], "profile_errors": [*row[name]["profile_errors"], *(e for e in side["profile_errors"] if k)]}
@@ -221,7 +223,8 @@ def judge(case, ref, cand, run_dir):
             if mine in seen:
                 row["status"] = "pass-matches-reference-variant"
     elif not ro["sliced"] and not co["sliced"]:
-        same = ro["cli_return_code"] not in (None, 0) and ro["cli_return_code"] == co["cli_return_code"]
+        # Refused, not crashed: each ended with the code it reported (of which an exit code keeps the last 8 bits).
+        same = ro["cli_return_code"] not in (None, 0) and ro["cli_return_code"] == co["cli_return_code"] and all(o["returncode"] == o["cli_return_code"] & 255 for o in (ro, co))
         row["status"] = "pass-both-refused" if same else "FAIL"
     else:
         row["status"] = "FAIL"

@@ -136,14 +136,14 @@ code is unchanged in 02.09.02.65.
 
 **Fuzzy skin is random on purpose.** Upstream moves the outer wall by numbers from a generator that it seeds once from
 `std::random_device` (`FuzzySkin.cpp`). The case with fuzzy skin therefore runs three times, with seeds 1, 2 and 3, and
-the programs in `random/` give both sides that number and change nothing else. With each seed the G-code must be the same
-byte for byte. With another seed the outer walls must differ, on both sides, so the numbers arrive and do move the wall. Both
+the programs in `pandy_equiv/fixed_random/` give both sides that number and change nothing else. With each seed the G-code
+must be the same byte for byte. With another seed the outer walls must differ, on both sides, so the numbers arrive and do move the wall. Both
 programs write the seed they gave to a file, and a slice in which it wasn't used exactly once fails.
 
 The phone's engine gets the number another way than the PC builds, because it is linked statically: no library can be loaded
 into it, and its file isn't changed. `fixed_random.c` is a library that answers for `std::random_device` in the official build and
 the PC engine. `trace_random.c` runs the phone's engine, emulated or on a phone, and answers the one `getrandom()` call for 4
-bytes that `std::random_device` makes there. None of this is in the app.
+bytes that `std::random_device` makes there, before the kernel would. None of this is in the app.
 
 **A prime tower varies too, on some printers.** None of the cases prints one yet: in "two filaments" both objects use the
 first. Tried on 02.09.02.65 with a cube and a cylinder of one filament each and that detection off, 6 official and 6

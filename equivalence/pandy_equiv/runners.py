@@ -51,19 +51,20 @@ def pin():
     return ["--cpuset-cpus", str(getattr(_cpu, "n", 0))]
 
 
-# A case with "seeds" uses random numbers, on purpose. Both sides then get the same ones (random/*.c), a run per seed. The
+# A case with "seeds" uses random numbers, on purpose. Both sides then get the same ones (fixed_random/*.c), a run per seed. The
 # phone's engine gets its number another way than the PC builds: it is linked statically, so no library can be loaded into it.
-RANDOM = Path(__file__).resolve().parents[1] / "random"
+RANDOM = Path(__file__).resolve().parent / "fixed_random"
 RANDOM_TRACE = "random.txt"  # in a run's output: a line for each time the fixed numbers were used
 _random_lock = threading.Lock()
 
 
 def random_tools() -> Path:
-    """The folder with random/*.c compiled: a library for programs that load theirs, and a wrapper for the static ones."""
+    """The folder with fixed_random/*.c compiled: a library for programs that load theirs, and a wrapper for the static ones."""
     folder = REPO / "build" / "equiv" / f"random-{cases.random_identity()[:16]}"
     with _random_lock:
         if not (folder / "complete").exists():
             folder.mkdir(parents=True, exist_ok=True)
+            folder.chmod(0o755)  # the containers run as other users, whatever the umask here
             compile_all = ("set -e; gcc-13 -O2 -Wall -shared -fPIC -o /out/fixed_random.so fixed_random.c; "
                            "gcc-13 -O2 -static -o /out/trace_random.x86_64 trace_random.c; "
                            "aarch64-linux-gnu-gcc-13 -O2 -static -o /out/trace_random.aarch64 trace_random.c; chmod 755 /out/*; touch /out/complete")

@@ -1,13 +1,15 @@
 import hashlib
 import json
+import os
 import math
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import matrix
@@ -187,7 +189,7 @@ class EquivalenceTests(unittest.TestCase):
                     self.assertEqual(want, run.check_case(case, None, None, Path(tmp))['status'], (case['note'], status))
                 self.assertEqual(want == 'FAIL', output.exists())  # a failing output is kept
 
-    def seeded(self, tmp, ours=None, theirs=None, trace=None):
+    def seeded(self, tmp, ours=None, theirs=None, trace=None, code=lambda who, seed: 0):
         """Judges a case with two seeds. [ours], [theirs]: seed -> the outer wall each side draws, by default the seed's own."""
         case = {'id': 'x', 'note': 'n', 'seeds': [1, 2], 'filaments': ['f'], 'process_overrides': {}, 'filament_overrides': {}}
         asked = []
@@ -210,7 +212,7 @@ class EquivalenceTests(unittest.TestCase):
                 used = trace(self.name, seed) if trace else f'seed {seed}\n'
                 if used is not None:
                     (out_dir / 'random.txt').write_text(used)
-                return runners.Run(0, 1.0, '', '', out_dir)
+                return runners.Run(code(self.name, seed), 1.0, '', '', out_dir)
 
         with tempfile.TemporaryDirectory(dir=tmp) as folder, patch.object(run, 'BUILD', Path(folder)), patch.object(run, 'STABLE', {'x'}), \
                 patch.object(cases, 'materialise', return_value=['--slice']), patch.object(verify_settings, 'verify', side_effect=lambda *_: []):
@@ -234,6 +236,50 @@ class EquivalenceTests(unittest.TestCase):
                     row = self.seeded(tmp, trace=lambda who, seed: used if who == name and seed == 1 else f'seed {seed}\n')
                     side = row['reference' if name == 'official' else 'candidate']
                     self.assertEqual(('FAIL', 1), (row['status'], len(side['profile_errors'])), (name, used))
+
+    def test_a_run_that_ends_with_an_error_is_no_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, side in (('official', 'reference'), ('engine', 'candidate')):
+                for seed in (1, 2):
+                    row = self.seeded(tmp, code=lambda who, s: 137 if (who, s) == (name, seed) else 0)
+                    self.assertEqual(('FAIL', ['output exists, but the slicer ended with 137']), (row['status'], row[side]['profile_errors']), (name, seed))
+
+    def test_the_exit_code_counts_without_seeds_too(self):
+        case = {'id': 'x', 'note': 'n', 'filaments': ['f'], 'process_overrides': {}, 'filament_overrides': {}}
+
+        def judged(theirs, ours):
+            """[theirs], [ours]: the exit code, the return code in result.json, and whether there is a G-code file."""
+            def side(code, said, sliced):
+                def go(inputs, args, out_dir, seed=None):
+                    out_dir.mkdir(parents=True)
+                    if sliced:
+                        with zipfile.ZipFile(out_dir / 'out.gcode.3mf', 'w') as z:
+                            z.writestr('Metadata/plate_1.gcode', 'G1 X1 E1')
+                            z.writestr('Metadata/project_settings.config', '{}')
+                    (out_dir / 'result.json').write_text(json.dumps({'return_code': said}))
+                    return runners.Run(code, 1.0, '', '', out_dir)
+                return Mock(run=go, describe=lambda: {'image_id': 'i'})
+            with tempfile.TemporaryDirectory() as folder, patch.object(run, 'BUILD', Path(folder)), patch.object(cases, 'materialise', return_value=[]), \
+                    patch.object(verify_settings, 'verify', side_effect=lambda *_: []):
+                return run.judge(case, side(*theirs), side(*ours), Path(folder) / 'run')['status']
+        good, refused = (0, 0, True), (238, -18, False)
+        self.assertEqual(['pass', 'pass-both-refused'], [judged(good, good), judged(refused, refused)])
+        for bad in ((1, 0, True), (139, 0, True), (-1, 0, True)):
+            self.assertEqual(['FAIL', 'FAIL'], [judged(good, bad), judged(bad, good)], bad)
+        for bad in ((0, -18, False), (137, -18, False), (238, 0, False)):
+            self.assertEqual(['FAIL', 'FAIL'], [judged(refused, bad), judged(bad, refused)], bad)
+
+    def test_other_users_can_read_the_random_programs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def compiled(*_, **__):
+                next(Path(tmp).rglob('random-*')).joinpath('complete').touch()
+                return subprocess.CompletedProcess([], 0)
+            before = os.umask(0o077)
+            try:
+                with patch.object(runners, 'REPO', Path(tmp)), patch.object(runners.subprocess, 'run', side_effect=compiled):
+                    self.assertEqual(0o755, runners.random_tools().stat().st_mode & 0o777)
+            finally:
+                os.umask(before)
 
     def test_official_slices_with_other_random_programs_dont_count(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):

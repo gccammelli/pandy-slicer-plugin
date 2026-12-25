@@ -57,7 +57,7 @@ def resolved_profiles(case: dict) -> dict:
 
 def random_identity() -> str:
     """Of the programs that fix the random numbers: official slices made with others don't count."""
-    return hashlib.sha256(b"".join(p.name.encode() + p.read_bytes() for p in sorted((HERE.parent / "random").glob("*.c")))).hexdigest()
+    return hashlib.sha256(b"".join(p.name.encode() + p.read_bytes() for p in sorted((HERE / "fixed_random").glob("*.c")))).hexdigest()
 
 
 def case_id(case: dict) -> str:

@@ -1,8 +1,8 @@
 """Every slicing option Bambu Studio defines, read from upstream's PrintConfig.cpp (the PrintConfigDef, where each
 option is declared with `def = this->add("key", coType)` followed by its limits and choices). Writes schema.json:
-key -> {type, min, max, enum, mode}.
-It stops when a choice (coEnum) comes out without its list. The sweeps in cases.py derive their values from it, so "every setting" means
-every option in this list, and the list itself is reviewable."""
+key -> {type, min, max, enum, mode}. The sweeps in cases.py derive their values from it, so "every setting" means
+every option in this list, and the list itself is reviewable. It stops when a choice (coEnum) comes out without its
+list, or a text is broken."""
 import json
 import re
 import sys

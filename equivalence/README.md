@@ -133,6 +133,13 @@ and 20 official runs of each smoke case:
 That detection reads memory it has already freed ([the investigation](../docs/equivalence/floating-shell-memory.md)); the
 code is unchanged in 02.09.02.65.
 
+**A prime tower varies too, on some printers.** None of the cases prints one yet: in "two filaments" both objects use the
+first. Tried on 02.09.02.65 with a cube and a cylinder of one filament each and that detection off, 6 official and 6
+engine runs per printer: on the H2D all were byte-identical, but on the X2D the official build gave 4 outputs and on the
+H3C 5. The engine gave some of the same ones. On the X2D only lines of the tower differ: where the nozzle enters it, and
+the travel after that. On the H3C a few lines of the bridge and the top surface follow. Such a plate can't go into
+`smoke-stable` for those two printers.
+
 Slicing is single-threaded when pinned to one CPU (the only other thread starts at exit), and the variation stays
 with the clock frozen, `getrandom` and `std::random_device` fixed, ASLR off, a fixed hostname and fixed file dates.
 Valgrind finds uninitialised reads in upstream's G-code generation, a sign the remaining randomness comes from

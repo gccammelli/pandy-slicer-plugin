@@ -28,7 +28,7 @@ ACTIONS_APP = 15368
 TESTS = "unit-tests"
 CHECKED = "release-apk"  # a status on the tagged commit; its description is the SHA-256 of the APK that passed
 # The last release made before that status existed: raise it if another one comes out before this is merged.
-FIRST = ("v0.1.6", "2b53015fad0a34cde9838ac167a7f118dbdd9be96212ac68729ba012080a6570")
+FIRST = ("v0.1.7", "bb020e98d6d92cade4840a2f43266450472dd654581b97c12bfcb630f207dca0")
 GITHUB_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"  # api.github.com/meta
 
 

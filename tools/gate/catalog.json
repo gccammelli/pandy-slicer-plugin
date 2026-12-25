@@ -481,6 +481,8 @@
   "filament setting filament_multitool_ramming_volume",
   "filament setting filament_notes",
   "filament setting filament_plugin_config_overrides",
+  "filament setting filament_prime_volume",
+  "filament setting filament_prime_volume_nc",
   "filament setting filament_shrink",
   "filament setting filament_shrinkage_compensation_z",
   "filament setting filament_soluble",

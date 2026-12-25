@@ -528,6 +528,7 @@ class ApkTest(unittest.TestCase):
                 self.assertEqual(sent, changes)
 
     def test_the_last_release_is_one_the_workflow_checked(self):
+        self.assertRegex(release.FIRST[1], "^[0-9a-f]{64}$")
         status = {"context": release.CHECKED, "state": "success", "creator": {"login": "github-actions[bot]"}, "description": "s"}
         for tag, digest, statuses, fine in (("v2", "s", [status], True), ("v2", "s", [{**status, "description": "older"}, status], True), ("v2", "t", [status], False), ("v2", "s", [], False),
                                             ("v2", "s", [{**status, "creator": {"login": "someone"}}], False), ("v2", "s", [{**status, "context": "x"}], False), ("v2", "s", [{**status, "state": "failure"}], False),

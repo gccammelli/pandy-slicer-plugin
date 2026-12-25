@@ -5,7 +5,7 @@
   evidence.py review PR [--model M] [--answers F]   ask the reviewers; F answers their earlier findings
   evidence.py phone  PR --serial SERIAL             build the test app, install it, slice with both engines
   evidence.py catalog PR                            write catalog.json from the built test app, to commit
-  evidence.py parity PR --engine orca|bambu         compare the x86-64 engine with the official build (hours)
+  evidence.py parity PR --engine orca|bambu         compare the PC and phone builds with the official one (hours)
 
 Run it in a clean checkout of the pull request's newest commit; phone and parity build the engines first. Results come from the checks
 themselves; there is no way to type one in. A failed check is posted too, and blocks until it passes. Raw output stays

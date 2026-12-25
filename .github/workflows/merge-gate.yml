@@ -43,8 +43,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$NUMBER" =~ ^[0-9]*$ && "$SHA$BEFORE" =~ ^[0-9a-f]*$ ]]
-          same="[.[] | select([.head.sha, .merge_commit_sha] | any(. == \"$SHA\" or . == \"$BEFORE\")) | .number]"
-          echo "numbers=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "$same + [$NUMBER] | unique")" >> "$GITHUB_OUTPUT"
+          same=".[] | select([.head.sha, .merge_commit_sha] | any(. == \"$SHA\" or . == \"$BEFORE\")) | .number"
+          numbers=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "$same" | jq -cs ". + [$NUMBER] | unique")
+          echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
 
   evaluate:
     needs: find

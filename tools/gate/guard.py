@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Claude Code PreToolUse hook: stops the commands that would switch the merge gate off or go around it.
 
-GitHub refuses ungated merges and releases by itself; what it can't refuse is the owner's account changing the rules.
-This catches that slip on machines that have the hook (tools/gate/README.md). The maintainer does it in the browser.
+It catches slips early, on machines that have it (tools/gate/README.md), and rather stops too much: a command counts as
+being about this repository unless it says otherwise. What enforces the rules is GitHub. The maintainer does these in the browser.
 """
 import json
 import os
@@ -13,11 +13,16 @@ import sys
 
 REPO = "pandy-slicer-plugin"
 LABEL = "maintainer-approved"
-APPROVAL, RELEASE = "giving the maintainer's approval", "releasing without the Release workflow"
+APPROVAL, RELEASE, RULES = "giving the maintainer's approval", "releasing without the Release workflow", "changing the repository's settings"
+UNSEEN = "sending a file that this hook can't read, where it could approve or label,"
 FIELDS = ("-f", "--raw-field", "-F", "--field", "--input")
 # The options of `gh api` and git that are followed by a value; the first word that is neither is the endpoint or command.
 API_VALUES = (*FIELDS, "-X", "--method", "-H", "--header", "-q", "--jq", "-t", "--template", "-p", "--preview", "--cache", "--hostname")
 GIT_VALUES = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+# What follows these in other gh commands is text, whatever it looks like.
+TEXT = ("-b", "--body", "-t", "--title", "--subject", "-n", "--notes", "-F", "--body-file", "--notes-file")
+HELP = (f"If it is about another repository, name that one with -R OWNER/NAME or in the API path, or run it from a folder outside {REPO}, "
+        "with every folder written out. A branch named like a version can be pushed as refs/heads/NAME. See tools/gate/README.md.")
 
 
 def commands(text: str) -> list:
@@ -56,77 +61,123 @@ def operands(words: list, valued: tuple) -> list:
     return [w for i, w in enumerate(words) if not w.startswith("-") and not (i and words[i - 1] in valued)]
 
 
+def options(words: list) -> list:
+    """[words] without the texts given to --body and the like: what they say decides nothing."""
+    return [w for i, w in enumerate(words) if not (i and words[i - 1] in TEXT)]
+
+
+def endpoint_of(words: list) -> str:
+    """What `gh api` is asked for, without the parts that may be left out."""
+    return (operands(words, API_VALUES) or [""])[0].removeprefix("https://api.github.com").strip("/")
+
+
 def api(words: list):
-    endpoint, fields = (operands(words, API_VALUES) or [""])[0], values(words, *FIELDS)
+    endpoint, fields = endpoint_of(words), values(words, *FIELDS)
     method = ([m.upper() for m in values(words, "-X", "--method")] or ["POST" if fields else "GET"])[-1]
-    said, unseen = " ".join([endpoint, *fields]), values(words, "--input")
-    if method == "GET" or endpoint.endswith("/comments") or endpoint.strip("/") == "graphql" and not unseen and "mutation" not in said:
+    # A typed field's value can come from a file as well: -F query=@file, or @- for standard input. A body is only text.
+    said, unseen = " ".join([endpoint, *fields]), values(words, "--input") + [f for f in values(words, "-F", "--field") if "=@" in f and not f.startswith("body=")]
+    graphql = endpoint == "graphql"
+    if method == "GET" or re.search(r"/comments(/\d+)?$", endpoint) or graphql and not unseen and "mutation" not in said:
         return None
-    if re.search(r"/(rulesets|branches/[^/]+/protection|actions/permissions)", endpoint):
-        return "changing the repository's rules"
+    if re.search(r"/(rulesets|branches/[^/]+/protection|environments|keys|actions/(permissions|secrets|variables))\b", endpoint) or re.fullmatch(r"repos/[^/]+/[^/]+", endpoint):
+        return RULES
     if re.search(r"/actions/workflows/[^/]+/disable", endpoint):
         return "disabling a workflow"
     if re.search(r"/(releases|git/refs|git/tags)\b", endpoint):
         return RELEASE
-    if re.search(r"/reviews\b|^/?graphql$", endpoint) and re.search(r"\bAPPROVE\b", said) or LABEL in said and method != "DELETE":
+    if graphql and re.search(r"(create|update|delete)\w*(Ruleset|Protection|Environment|Refs?\b)", said):
+        return RULES
+    if graphql and re.search(r"(add|create|update)Label", said) or (graphql or re.search(r"/reviews\b", endpoint)) and re.search(r"\bAPPROVE\b", said) or LABEL in said and method != "DELETE":
         return APPROVAL
-    if unseen and re.search(r"/reviews\b|^/?graphql$|/issues/\d+(/labels)?$", endpoint):
-        return "approving or labelling from a file, which can't be checked here,"
+    if unseen and (graphql or re.search(r"/reviews\b|/issues/\d+(/labels)?$", endpoint)):
+        return UNSEEN
     return None
 
 
 def gh(words: list):
-    kind, action = (operands(words, ("-R", "--repo")) + ["", ""])[:2]
+    kind, action, third = (operands(words, ("-R", "--repo")) + ["", "", ""])[:3]
     if kind == "api":
         return api(words[words.index("api") + 1:])
     if (kind, action) == ("workflow", "disable"):
         return "disabling a workflow"
-    if (kind, action) == ("pr", "merge") and "--admin" in words:
+    if kind in ("secret", "variable") and action in ("set", "delete", "remove") or kind == "repo" and action in ("edit", "delete", "archive", "rename", "deploy-key") and third != "list":
+        return RULES
+    if (kind, action) == ("pr", "merge") and any(w.startswith("--admin") for w in words):
         return "merging past the rules"
-    if (kind, action) == ("release", "create"):
+    if kind == "release" and action in ("create", "new", "upload", "delete-asset"):
         return "making a release without release.py"
+    # A draft that is out of date may go; a tag may not.
+    if kind == "release" and any(re.match(r"--(cleanup-)?tag\b", w) for w in options(words)):
+        return "changing a release tag"
     # gh reads any other value, in any case, as false or an error.
     if (kind, action) == ("release", "edit") and any(re.fullmatch(r"--draft=(?!(true|t|1)$).*", w, re.I) for w in words):
         return RELEASE
-    if (kind, action) == ("pr", "review") and any(w == "--approve" or re.match(r"-a", w) for w in words):
+    if (kind, action) == ("pr", "review") and any(re.match(r"--approve|-a", w) for w in options(words)):
         return APPROVAL
-    if kind in ("pr", "issue") and any(LABEL in v for v in values(words, "--add-label", *(("--label", "-l") if action == "create" else ()))):
+    if kind in ("pr", "issue") and any(LABEL in v for v in (options(words) if action in ("create", "new") else values(words, "--add-label"))):
         return APPROVAL
     return None
 
 
 def git(words: list):
     command = operands(words, GIT_VALUES)
-    if command[:1] == ["push"] and (any(re.match(r"\+?([^:]*:)?(refs/tags/)?v\d", w) for w in command[1:]) or {"--tags", "--follow-tags"} & set(words)):
+    # What a refspec writes to is after its colon.
+    if command[:1] == ["push"] and (any(re.match(r"\+?((refs/)?tags/|refs/\*|v\d)", w.split(":")[-1]) for w in command[1:])
+                                    or {"--tags", "--follow-tags", "--mirror"} & set(words) or any("push.followtags" in w.lower() for w in words)):
         return "pushing a release tag"
     return None
 
 
+def nested(words: list) -> list:
+    """The commands inside a word: a quoted text that another program may be given to run, or $(…) in any text."""
+    return [w for w in words if re.search(r"\s", w)] + [t for w in words for found in re.findall(r"\$\(([^)]*)|`([^`]*)", w) for t in found if t]
+
+
+def folders(text: str, start: str, depth: int = 0) -> list:
+    """Where the commands in [text] may run: every folder it changes to or gives git, without following which holds when."""
+    found = [start]
+    for words in commands(text):
+        for i, word in enumerate(words):
+            if word in ("cd", "pushd"):
+                to = next((w for w in words[i + 1:] if not w.startswith("-")), "")
+                found += [os.path.join(at, os.path.expanduser(to)) for at in dict.fromkeys((start, found[-1]))]
+        for to in values(words, "-C", "--git-dir", "--work-tree"):
+            found.append(os.path.join(found[-1], os.path.expanduser(to)))
+        if depth < 4:
+            found += [f for inner in nested(words) for f in folders(inner, found[-1], depth + 1)[1:]]
+    return found
+
+
 def is_ours(folder: str) -> bool:
-    """A checkout can have any name; where it came from decides."""
+    """A checkout can have any name; where it came from decides. A folder only the shell can work out might be it."""
+    if re.search(r"[$`]", folder):
+        return True
     if not os.path.isdir(folder):
         return False
     origin = subprocess.run(["git", "-C", folder, "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=10).stdout
     return REPO in origin
 
 
-def problem(text: str, folder: str, named: bool, depth: int = 0):
-    """What [text], run in [folder], would do that is the maintainer's to do. [named]: the command names the repository."""
+def names_another(words: list) -> bool:
+    """Whether this gh command says itself, where gh reads it, that it is about another repository."""
+    if (operands(words, ("-R", "--repo")) or [""])[0] == "api":
+        named = re.findall(r"^repos/([^/]+/[^/]+)", endpoint_of(words[words.index("api") + 1:]))
+    else:
+        named = values([w for w in options(words) if not re.search(r"\s", w)], "-R", "--repo")
+    return bool(named) and all(re.fullmatch(r"[\w./:-]*[\w.-]+/[\w.-]+", n) and REPO not in n for n in named)
+
+
+def problem(text: str, ours, depth: int = 0):
+    """What [text] would do that is the maintainer's to do. [ours]: tells whether it may be about this repository."""
     for words in commands(text):
-        if words[0] in ("cd", "pushd") and len(words) > 1:
-            folder = os.path.join(folder, os.path.expanduser(words[1]))
         at = next((i for i, w in enumerate(words) if re.fullmatch(r"[$`{]*(\S*/)?(gh|git)", w)), None)
         if at is not None:
-            rest, is_git = words[at + 1:], words[at].endswith("git")
-            where = os.path.join(folder, *map(os.path.expanduser, values(rest, "-C"))) if is_git else folder
-            what = git(rest) if is_git else gh(rest)
-            # The repository may be named in the command or be where it runs.
-            if what and (named or not any("gccammelli/" in w for w in rest) and is_ours(where)):
+            rest = words[at + 1:]
+            what = git(rest) if words[at].endswith("git") else None if names_another(rest) else gh(rest)
+            if what and ours():
                 return what
-        # A command inside a quoted text: what another program is given to run, or $(…) in any text.
-        inner = [w for w in (words if at is None else words[:at]) if re.search(r"\s", w)] + [t for w in words for t in re.findall(r"\$\(([^)]*)|`([^`]*)", w) for t in t if t]
-        for w in inner:
-            if depth < 4 and (what := problem(w, folder, named, depth + 1)):
+        for inner in nested(words if at is None else words[:at]) + [n for w in words[at or 0:] for n in nested([w]) if n != w]:
+            if depth < 4 and (what := problem(inner, ours, depth + 1)):
                 return what
     return None
 
@@ -134,8 +185,8 @@ def problem(text: str, folder: str, named: bool, depth: int = 0):
 def main() -> int:
     event = json.load(sys.stdin)
     command = (event.get("tool_input") or {}).get("command") or ""
-    if what := problem(command, event.get("cwd") or os.getcwd(), REPO in command):
-        print(f"Stopped: {what} on {REPO} is the maintainer's to do. See tools/gate/README.md.", file=sys.stderr)
+    if what := problem(command, lambda: REPO in command or any(map(is_ours, folders(command, event.get("cwd") or os.getcwd())))):
+        print(f"Stopped: {what} on {REPO} is the maintainer's to do. {HELP}", file=sys.stderr)
         return 2
     return 0
 

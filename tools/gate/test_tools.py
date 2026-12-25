@@ -281,8 +281,10 @@ class WorkflowTest(unittest.TestCase):
         a, b, c = "a" * 40, "b" * 40, "c" * 40
         pulls = [{"number": n, "head": {"sha": h}, "merge_commit_sha": m} for n, h, m in ((1, a, b), (2, a, None), (3, c, None))]
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "pulls.json").write_text(json.dumps(pulls))
-            Path(tmp, "gh").write_text(f'#!/bin/bash\nexec jq -c "$4" "{tmp}/pulls.json"\n')
+            for page, pull in enumerate(pulls):
+                Path(tmp, f"page{page}.json").write_text(json.dumps([pull]))
+            # One pull request a page, and only the first one unless it is told to go on.
+            Path(tmp, "gh").write_text(f'#!/bin/bash\n[[ " $* " == *" --paginate "* ]] && pages=("{tmp}"/page*.json) || pages=("{tmp}/page0.json")\nexec jq -c "${{@: -1}}" "${{pages[@]}}"\n')
             Path(tmp, "gh").chmod(0o755)
             for number, sha, before, found in (("", a, "", [1, 2]), ("", b, "", [1]), ("", "d" * 40, "", []), ("3", "", "", [3]), ("2", a, "", [1, 2]),
                                                ("3", c, a, [1, 2, 3]), ("9", a, "", [1, 2, 9])):  # 3 had a until now; 9 was closed
@@ -603,16 +605,44 @@ class GuardTest(unittest.TestCase):
                     self.assertTrue(self.blocked(push, f"{tmp}/ours"))
                     self.assertFalse(self.blocked(push, f"{tmp}/other"))
                     self.assertTrue(self.blocked(f"cd {tmp}/ours && {push}"))
-                    self.assertFalse(self.blocked(f"cd ../other && {push}", f"{tmp}/ours"))
+                    self.assertTrue(self.blocked(f"(cd {tmp}/other && ls); {push}", f"{tmp}/ours"))
+                    self.assertFalse(self.blocked(f"cd ../other && {push}", f"{tmp}/other one"))
             self.assertTrue(self.blocked(f"git -C {tmp}/ours push origin v0.1.6"))
             for ours, other in ((f"'{tmp}/our own'", f"'{tmp}/other one'"), (f'"{tmp}/our own"', f'"{tmp}/other one"'), (f"{tmp}/our\\ own", f"{tmp}/other\\ one"), (f"{tmp}/'our own'", f"{tmp}/'other one'"),
                                 (f"'{tmp}/our\"own'", f"'{tmp}/other one'"), (f"'{tmp}/our\\own'", f"'{tmp}/other one'")):
                 with self.subTest(ours):
                     self.assertTrue(self.blocked(f"cd {ours} && gh pr review 5 --approve"))
                     self.assertTrue(self.blocked(f"git -C {ours} push origin v0.1.6"))
-                    self.assertFalse(self.blocked(f"cd {other} && gh pr review 5 --approve", f"{tmp}/ours"))
-                    self.assertFalse(self.blocked(f"git -C {other} push origin v0.1.6", f"{tmp}/ours"))
-            self.assertFalse(self.blocked("git push origin ci/merge-gate", f"{tmp}/ours"))
+                    self.assertFalse(self.blocked(f"cd {other} && gh pr review 5 --approve"))
+                    self.assertFalse(self.blocked(f"git -C {other} push origin v0.1.6"))
+            approve, api = "gh pr review 7 --approve", "repos/{owner}/{repo}"
+            for command in (f"{approve} --body 'Matches gccammelli/pandy'", f"{approve} --body '-R gccammelli/pandy'", f"{approve} -b -Rgccammelli/pandy", f"(cd {tmp}/other && printf ok); {approve}",
+                            f"cd {tmp}/other; cd ../ours; {approve}", f"bash -c 'cd {tmp}/ours && {approve}'", f'cd "$FOLDER" && {approve}', f"cd {tmp}/other && ls; {approve}", f"gh pr view 7 -R gccammelli/pandy && {approve}",
+                            f"git -C {tmp}/other fetch; {approve}", f"gh api --method PUT '{api}/environments/release' -F deployment_branch_policy=null",
+                            f"gh api -X DELETE {api}/environments/release/deployment-branch-policies/1", "gh api graphql -F query=@approval.graphql", "gh api graphql --field query=@-",
+                            f"gh api {api}/pulls/7/reviews -F event=@event.txt", f"gh api {api}/issues/7/labels -F labels[]=@labels.txt", "gh api graphql -f query='mutation { deleteRepositoryRuleset(input: {}) { id } }'",
+                            "gh secret set RELEASE_KEY --env release", "gh repo edit --enable-merge-commit", "gh release upload v0.1.7 a.apk --clobber", "gh release new v0.1.8 a.apk", "gh pr merge 5 --admin=true",
+                            "git push origin tag v0.1.8", "git push --mirror", "git push origin tags/v0.1.7", "git push origin --delete tags/v0.1.6", "git push origin 'refs/*:refs/*'", "git -c push.followTags=true push origin main",
+                            "gh api https://api.github.com/graphql -f query='mutation { addPullRequestReview(input: {event: APPROVE}) { id } }'", "gh api https://api.github.com/graphql -F query=@approve.graphql",
+                            "gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelIds: [1]}) { id } }'", "gh api -X PATCH https://api.github.com/repos/{owner}/{repo} -F allow_merge_commit=true",
+                            f"gh api -X PATCH https://api.github.com/repos/{self.REPO}/ -F allow_merge_commit=true", f"gh api {api}/issues/4/labels/ --input labels.json",
+                            "gh release delete v0.1.6 --cleanup-tag -y", "gh release delete-asset v0.1.6 a.apk -y", "gh release edit v0.1.6 --tag v0.1.7", "gh pr create -fl maintainer-approved-1a", "gh repo deploy-key add key.pub"):
+                with self.subTest(command):
+                    self.assertTrue(self.blocked(command, f"{tmp}/ours"))
+            for command in (f"{approve} -R someone/fork", f"{approve} --repo=gccammelli/pandy --body 'as in pandy-slicer-plugin'", "gh -R gccammelli/pandy pr review 7 --approve", "gh api -X PUT repos/gccammelli/pandy/environments/release -F wait_timer=1",
+                            "gh pr view 5", "gh pr checks 5", "gh pr create --title 'Approve faster' --body-file x.md", "gh pr review 5 --comment --body x", f"gh api '{api}/environments/release'", f"gh api -X GET {api}/environments -F per_page=5",
+                            f"gh api {api}/issues/5/comments -F body=@answer.md", f"gh api -X PATCH {api}/pulls/5 -F body=@text.md", "gh api graphql -F number=5 -f query='query($number: Int!) { repository(name: \"x\") { id } }'",
+                            "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { thread { id } } }'", "git commit -m 'Stop gh pr review --approve and git push --tags'", "git commit -m 'maintainer-approved labels name what goes'",
+                            "gh repo deploy-key list", f"gh api {api}/pulls/5/reviews -f event=COMMENT -F body=@review.md", f"gh api -X PATCH {api}/issues/5 -F body=@body.md", "gh pr review 5 --comment --body '--approve is reserved'",
+                            "gh pr review 5 --request-changes -b '-actually no'", "gh api graphql -f query='mutation { addComment(input: {body: \"Label and Environment look right\"}) { id } }'",
+                            "gh api graphql -f query='mutation { removeLabelsFromLabelable(input: {labelIds: [1]}) { id } }'", f"gh api -X PATCH {api}/issues/comments/12 -f body='Needs the maintainer-approved label'",
+                            "gh release delete v0.1.8 -y", "git push origin v2-work:refs/heads/v2-work", "git push origin v2-work:main",
+                            "git push origin ci/merge-gate", "git push origin HEAD:refs/heads/v1-work", "git fetch origin refs/tags/v0.1.7", "git tag --list"):
+                with self.subTest(command):
+                    self.assertFalse(self.blocked(command, f"{tmp}/ours"))
+            for command in (approve, "git push origin v1.6.0", f"cd ../other && {approve}", "gh secret set X"):
+                with self.subTest(command):
+                    self.assertFalse(self.blocked(command, f"{tmp}/other"))
 
     def test_ordinary_work_is_not(self):
         for command in (f"gh api repos/{self.REPO}/rulesets/30230680", f"gh pr merge 5 --squash -R {self.REPO}", "cd pandy && git push origin v1.6.0",

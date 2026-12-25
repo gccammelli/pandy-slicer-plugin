@@ -81,7 +81,8 @@ APK has the release key, name and version, and its engines are byte for byte the
   which only main's workflows may use. Nobody changes or deletes a tag.
 
 `guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding a
-`maintainer-approved-…` label, approving for the maintainer or going around the workflow.
+`maintainer-approved-…` label, approving for the maintainer or going around the workflow. It only catches mistakes early and
+would rather stop a harmless command than follow the shell in detail; what enforces the rules is GitHub.
 
 ## What this can't prove
 

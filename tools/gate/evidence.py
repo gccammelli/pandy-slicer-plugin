@@ -32,6 +32,7 @@ ROOT = Path(os.environ.get("PANDY_CHECKOUT") or HERE.parents[1]).resolve()
 sys.path.insert(0, str(HERE))
 import confined  # noqa: E402
 import gate  # noqa: E402
+import variation  # noqa: E402
 
 REPO = "gccammelli/pandy-slicer-plugin"
 STATE = Path.home() / ".local/state/pandy-gate"
@@ -383,6 +384,31 @@ def unsafe(out: Path, row: dict, image) -> bool:
     return bool(set(safety.problems(out / "candidate" / row["id"] / "out.gcode.3mf")) - set(safety.problems(official)))
 
 
+def unexplained(out: Path, row: dict, image, name: str) -> list:
+    """What the comparison [name] can't excuse in a G-code that differs where a difference is known."""
+    sys.path.insert(0, str(ROOT / "equivalence"))
+    import run as runner
+    from pandy_equiv import cases, runners
+    compare, setting = variation.COMPARISONS[name]
+    case = next(c for c in cases.smoke() if c["id"] == row["id"])
+    if setting not in case["process_overrides"]:
+        return [f"the case doesn't change {setting}"]
+    plain = {**case, "process_overrides": {k: v for k, v in case["process_overrides"].items() if k != setting}}
+    plain["id"] = cases.case_id(plain)
+    official = runners.Reference()
+    if official.describe().get("image_id") != image:
+        return ["another official build than the one it was compared with"]
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        folder, result = runner.reference_run(official, plain, Path(tmp), cases.materialise(plain, Path(tmp)))
+    if not result["sliced"] or result["profile_errors"]:
+        return [f"no official slice without {setting}"]
+    try:
+        officials = [variation.Slice(p) for p in sorted(folder.parents[1].glob(f"{row['id']}/run*/out.gcode.3mf"))]
+        return compare(officials, variation.Slice(folder / "out.gcode.3mf"), variation.Slice(out / "candidate" / row["id"] / "out.gcode.3mf"))
+    except (OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
+        return [f"can't compare: {e}"]
+
+
 def tally(rounds: list) -> dict:
     """Case -> how often it matched, differed and failed, over every recorded run."""
     counts = {}
@@ -401,19 +427,21 @@ def every_time(rounds: list) -> dict:
     return {n: "same" if c["same"] == len(rounds) else "failed" if c["failed"] else "differs" for n, c in tally(rounds).items()}
 
 
-def bambu_parity(inputs: str, binary: str) -> tuple:
+def bambu_parity(inputs: str, binary: str, known: dict) -> tuple:
     """Five runs with floating-shell detection off, where every plate must come out byte for byte the same each time,
     and as many of the phone build, emulated.
     Then, for the default settings, ten runs of the suite against twenty official ones; a case that never matched gets forty more against eighty.
 
     Every run is kept for as long as the engine stays the same, so starting again continues the count: it can't be
-    used to try until something matches."""
+    used to try until something matches. A case in [known] may differ, but only as far as its comparison allows, each time."""
+    # Runs that were judged by another version of the comparisons don't count.
+    judged = hashlib.sha256((HERE / "variation.py").read_bytes()).hexdigest()
     ledger = STATE / "bambu-parity.jsonl"
     ledger.parent.mkdir(parents=True, exist_ok=True)
 
     def rounds() -> list:
         lines = ledger.read_text().splitlines() if ledger.exists() else []
-        return [r for r in map(json.loads, lines) if (r["inputs"], r["binary"]) == (inputs, binary)]
+        return [r for r in map(json.loads, lines) if (r["inputs"], r["binary"], r.get("judged")) == (inputs, binary, judged)]
 
     def compare(suite: str, ref_runs: int, build="x86_64"):
         name = f"gate-{secrets.token_hex(6)}"
@@ -431,8 +459,12 @@ def bambu_parity(inputs: str, binary: str) -> tuple:
         results = {r["id"]: row_result(r, suite == STABLE) for r in rows}
         # run.py keeps the G-code of every row it failed.
         results |= {r["id"]: "failed" for r in rows if results[r["id"]] == "differs" and r["status"] == "FAIL" and unsafe(out, r, image)}
+        for r in rows:
+            if results[r["id"]] == "differs" and r["id"] in known and (found := unexplained(out, r, image, known[r["id"]].partition(": ")[0])):
+                print(f"{r['id']} differs more than it may: {'; '.join(found[:5])}")
+                results[r["id"]] = "failed"
         with ledger.open("a") as f:
-            f.write(json.dumps({"inputs": inputs, "binary": binary, "suite": suite if build == "x86_64" else ARM, "ref_runs": ref_runs, "reference_image": image,
+            f.write(json.dumps({"inputs": inputs, "binary": binary, "judged": judged, "suite": suite if build == "x86_64" else ARM, "ref_runs": ref_runs, "reference_image": image,
                                 "cases": results}) + "\n")
 
     while sum(r["suite"] == STABLE for r in rounds()) < gate.STABLE_RUNS:
@@ -467,6 +499,7 @@ def parity(args):
     head = compared["commit"]
     inputs = gate.engine_digest(head, args.engine)
     declared = gate.engine_versions(head)[args.engine]
+    known = gate.known_differences(head, args.engine, declared)
     build(args.engine, "x86_64")
     build(args.engine, "aarch64")
     if args.engine == "bambu":
@@ -479,7 +512,7 @@ def parity(args):
     folders = [ROOT / ("build/orca" if args.engine == "orca" else "build") / arch for arch in ("x86_64", "aarch64")]
     paths = [f / ("engine/pandy-engine" if args.engine == "orca" else "package/bin/pandy-engine") for f in folders]
     binaries = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
-    cases, version, extra = orca_parity() if args.engine == "orca" else bambu_parity(inputs, " ".join(binaries))
+    cases, version, extra = orca_parity() if args.engine == "orca" else bambu_parity(inputs, " ".join(binaries), known)
     if [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths] != binaries:
         raise SystemExit("The engine changed during the comparison. Nothing was posted.")
     if version is None:
@@ -487,7 +520,7 @@ def parity(args):
     record = dict(compared, engine=args.engine, engine_version=version, engine_inputs=inputs, cases=cases,
                   binary_sha256=binaries[0], arm_sha256=shipped(paths[1]), **extra)
     (folder(record, "parity") / f"{args.engine}.json").write_text(json.dumps(record, indent=1))
-    problems = gate.parity_problems(record, args.engine, declared, gate.known_differences(head, args.engine, declared))
+    problems = gate.parity_problems(record, args.engine, declared, known)
     same = sum(r == "same" for r in cases.values())
     post(args.number, record, f"Comparison with the official build, {args.engine} {version}: {'passed' if not problems else 'failed'}",
          [f"{same} of {len(cases)} cases the same.", *(f"- {p}" for p in problems)])

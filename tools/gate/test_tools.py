@@ -2,6 +2,7 @@
 import base64
 import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import confined
 import evidence
 import gate
 import release
+import variation
 
 
 class ReviewTest(unittest.TestCase):
@@ -382,7 +384,7 @@ class ParityTest(unittest.TestCase):
         for bad in (self.row(sliced=False), self.row("pass-both-refused", sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
             self.assertEqual("failed", evidence.row_result(bad))
 
-    def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass"):
+    def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass", known=None, unexplained=lambda n: []):
         """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
         calls = []
 
@@ -400,8 +402,9 @@ class ParityTest(unittest.TestCase):
             if suite != evidence.STABLE:
                 calls.append(suite)
 
-        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
-            return (*evidence.bambu_parity(inputs, "b"), calls)
+        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe,
+                                 unexplained=lambda out, row, image, name: unexplained(len(calls))):
+            return (*evidence.bambu_parity(inputs, "b", known or {}), calls)
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -427,6 +430,27 @@ class ParityTest(unittest.TestCase):
 
     def test_unsafe_gcode_is_no_mere_difference(self):
         self.assertEqual("failed", self.comparisons({"a": lambda n: n > 0}, unsafe=["a"])[0]["a"])
+
+    def test_a_known_difference_has_to_pass_its_comparison_every_time(self):
+        never, known = {"a": lambda n: True, "b": lambda n: False}, {"b": "fuzzy-walls: random on purpose"}
+        self.assertEqual("differs", self.comparisons(never, "fits", known=known)[0]["b"])
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            cases, _, extra, calls = self.comparisons(never, "once too far", known=known, unexplained=lambda n: ["a wall left out"] if n == 7 else [])
+        self.assertEqual(("failed", 1, 10), (cases["b"], extra["counts"]["b"]["failed"], len(calls)))
+        self.assertIn("a wall left out", said.getvalue())
+        self.assertEqual("differs", self.comparisons(never, "not listed", unexplained=lambda n: ["x"])[0]["b"], "refused by gate.parity_problems")
+
+    def test_runs_judged_by_another_comparison_dont_count(self):
+        case = {"a": lambda n: True}
+        self.assertEqual(10, len(self.comparisons(case)[3]))
+        self.assertEqual([], self.comparisons(case)[3])
+        ledger = self.root / "state/bambu-parity.jsonl"
+        for old in ('"judged": "0"', '"earlier": "0"'):
+            ledger.write_text(re.sub(r'"judged": "[0-9a-f]+"', old, ledger.read_text()))
+            self.assertEqual(10, len(self.comparisons(case)[3]), old)
+
+    def test_the_listed_comparisons_exist(self):
+        self.assertEqual(set(gate.COMPARISONS), set(variation.COMPARISONS))
 
     def test_unsafe_is_what_the_official_gcode_is_not(self):
         row, image = {"id": "a"}, "x"

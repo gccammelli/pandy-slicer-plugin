@@ -257,11 +257,14 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(4, len(self.need({})["removed"]) + 1)
 
     def test_known_differences_need_reasons(self):
-        listed = {"bambu 1.1": {"vase": "Differs like the official build differs from itself"}}
+        listed = {"bambu 1.1": {"vase": "fuzzy-walls: Differs like the official build differs from itself"}}
         kind = Path(gate.ENGINE_KIND).read_text().replace('"1.0"', '"1.1"')
         self.assertEqual({"bambu": listed["bambu 1.1"]}, self.need({gate.ENGINE_KIND: kind, gate.KNOWN_DIFFERENCES: json.dumps(listed)})["known"])
         with self.assertRaises(gate.Refused):
             self.need({gate.KNOWN_DIFFERENCES: '{"bambu 1.1": {"vase": "ok"}}'})
+        for unchecked in ("Differs like the official build differs from itself", "anything: Differs like the official build differs from itself"):
+            with self.assertRaisesRegex(gate.Refused, "vase"):
+                self.need({gate.KNOWN_DIFFERENCES: json.dumps({"bambu 1.1": {"vase": unchecked}})})
 
     def test_app_code_changes_keep_the_engine_comparison(self):
         self.write({"app/A.kt": "2"})

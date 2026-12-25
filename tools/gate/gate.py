@@ -42,8 +42,10 @@ STABLE_RUNS, MIN_STABLE_CASES = 5, 30
 LIBRARIES = {"bambu": "lib/arm64-v8a/libpandy_engine.so", "orca": "lib/arm64-v8a/libpandy_orca.so"}
 MIN_ARM_CASES = {"bambu": MIN_STABLE_CASES, "orca": MIN_PARITY_CASES["orca"]}
 CATALOG = "tools/gate/catalog.json"
-# Cases that differ from the official build for a reason, reviewed with the change that adds them.
+# Cases that differ from the official build for a reason, reviewed with the change that adds them. Each entry starts with the
+# name of the comparison (variation.py) that has to pass every time.
 KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
+COMPARISONS = ("fuzzy-walls",)
 
 
 class Refused(Exception):
@@ -154,6 +156,8 @@ def known_differences(commit: str, engine: str, version: str) -> dict:
     listed = json.loads(show(commit, KNOWN_DIFFERENCES)).get(f"{engine} {version}", {})
     if not all(isinstance(reason, str) and len(reason) >= 20 for reason in listed.values()):
         raise Refused(f"{KNOWN_DIFFERENCES}: every known difference needs a reason")
+    if unchecked := sorted(name for name, reason in listed.items() if reason.partition(": ")[0] not in COMPARISONS):
+        raise Refused(f"{KNOWN_DIFFERENCES}: no known comparison is named for {', '.join(unchecked)}")
     return listed
 
 

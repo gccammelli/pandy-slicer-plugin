@@ -38,3 +38,4 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$J
     for t in dep_ZLIB dep_CURL; do case \" \$want \" in *\" \$t \"*) cmake --build build/$ARCH/deps --target \$t ;; esac; done
     cmake --build build/$ARCH/deps --target \$want"
 "$ROOT/engine/tools/check-nlopt.sh" "$ROOT/build/$ARCH/deps"
+if [ "$ARCH" = x86_64 ]; then "$ROOT/engine/tools/check-wxwidgets.sh" "$ROOT/build/$ARCH/deps"; fi

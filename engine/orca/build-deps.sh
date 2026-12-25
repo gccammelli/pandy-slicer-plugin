@@ -35,3 +35,4 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" \
     cmake --build "$B" -j 1 --target $targets
   '
 "$ROOT/engine/tools/check-nlopt.sh" "$ROOT/build/orca/$ARCH/deps"
+if [ "$ARCH" = x86_64 ]; then "$ROOT/engine/tools/check-wxwidgets.sh" "$ROOT/build/orca/$ARCH/deps"; fi

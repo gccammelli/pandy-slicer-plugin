@@ -94,6 +94,12 @@ would rather stop a harmless command than follow the shell in detail; what enfor
 - agy needs its sign-in data in the container's memory and `www.googleapis.com`, which serves other Google services too. Its
   tools can reach neither, an answer with a piece of that data is thrown away, and it reviews only the maintainer's own work.
 - Withdrawing an approval, a label or a record takes the gate a minute to notice. To stop a merge at once, make it a draft.
+- GitHub blocks `pull_request_target` in public repositories by default. So that no setting has to allow it, the gate hears of
+  pushes, labels and reviews from `review-changed.yml`, which runs the pull request's own copy. Where that doesn't run (a first
+  contribution waiting for permission, a conflict with main) or was changed by the pull request, a new commit simply has no
+  verdict and can't merge. But a verdict that is already there then outlives a label or approval that is withdrawn: make
+  the pull request a draft, or run the Merge gate workflow by hand with its number.
+- Of two pull requests with the same commit neither passes. If one of them moves on by a push, run the workflow by hand for the other.
 - An app-only change repeats no comparison with the official build. Its engines are built from the same files as the compared
   ones and tested on the phone, but not shown to be the same bytes.
 - A change to `evidence.py` doesn't repeat the comparisons made with its older version. Its reviews have to notice if it should.

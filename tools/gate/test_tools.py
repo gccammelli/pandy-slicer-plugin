@@ -287,13 +287,24 @@ class WorkflowTest(unittest.TestCase):
             # One pull request a page, and only the first one unless it is told to go on.
             Path(tmp, "gh").write_text(f'#!/bin/bash\n[[ " $* " == *" --paginate "* ]] && pages=("{tmp}"/page*.json) || pages=("{tmp}/page0.json")\nexec jq -c "${{@: -1}}" "${{pages[@]}}"\n')
             Path(tmp, "gh").chmod(0o755)
-            for number, sha, before, found in (("", a, "", [1, 2]), ("", b, "", [1]), ("", "d" * 40, "", []), ("3", "", "", [3]), ("2", a, "", [1, 2]),
-                                               ("3", c, a, [1, 2, 3]), ("9", a, "", [1, 2, 9])):  # 3 had a until now; 9 was closed
-                with self.subTest(number, sha=sha[:1], before=before[:1]):
+            for number, sha, found in (("", a, [1, 2]), ("", b, [1]), ("", c, [3]), ("", "d" * 40, []), ("3", "", [3]), ("9", "", [9])):  # 9 was closed
+                with self.subTest(number, sha=sha[:1]):
                     out = Path(tmp, "out")
                     out.write_text("")
-                    subprocess.run(["bash", "-c", step], check=True, env={"PATH": f"{tmp}:/usr/bin:/bin", "NUMBER": number, "SHA": sha, "BEFORE": before, "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(out)})
+                    subprocess.run(["bash", "-c", step], check=True, env={"PATH": f"{tmp}:/usr/bin:/bin", "NUMBER": number, "SHA": sha, "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(out)})
                     self.assertEqual(found, json.loads(out.read_text().removeprefix("numbers=")))
+
+
+    def test_what_happens_to_a_pull_request_reaches_the_gate_without_rights(self):
+        workflows = HERE.parents[1] / ".github/workflows"
+        gate_yml, noted = (workflows / "merge-gate.yml").read_text(), (workflows / "review-changed.yml").read_text()
+        name = re.search(r"(?m)^name: (.+)$", noted)[1]
+        self.assertIn(f"workflows: [{name}]", gate_yml)
+        self.assertNotRegex(gate_yml, r"(?m)^  pull_request")  # it has the right to post the verdict, so it runs main's copy only
+        types = re.search(r"  pull_request:\n    types: \[(.+)\]", noted)[1].split(", ")
+        self.assertLessEqual({"opened", "reopened", "synchronize", "ready_for_review", "labeled", "unlabeled", "edited", "closed"}, set(types))
+        self.assertIn("\npermissions: {}\n", noted)
+        self.assertNotIn("uses:", noted)
 
 
 class PathTest(unittest.TestCase):
@@ -627,7 +638,8 @@ class GuardTest(unittest.TestCase):
                     self.assertFalse(self.blocked(f"cd {other} && gh pr review 5 --approve"))
                     self.assertFalse(self.blocked(f"git -C {other} push origin v0.1.6"))
             approve, api = "gh pr review 7 --approve", "repos/{owner}/{repo}"
-            for command in (f"{approve} --body 'Matches gccammelli/pandy'", f"{approve} --body '-R gccammelli/pandy'", f"{approve} -b -Rgccammelli/pandy", f"(cd {tmp}/other && printf ok); {approve}",
+            for command in (f"{approve} -R gccammelli/PANDY-SLICER-PLUGIN", "gh pr review 7 --body --title --approve", "gh api -X PUT repos/gccammelli/Pandy-Slicer-Plugin/rulesets/1 --input x",
+                            f"{approve} --body 'Matches gccammelli/pandy'", f"{approve} --body '-R gccammelli/pandy'", f"{approve} -b -Rgccammelli/pandy", f"(cd {tmp}/other && printf ok); {approve}",
                             f"cd {tmp}/other; cd ../ours; {approve}", f"bash -c 'cd {tmp}/ours && {approve}'", f'cd "$FOLDER" && {approve}', f"cd {tmp}/other && ls; {approve}", f"gh pr view 7 -R gccammelli/pandy && {approve}",
                             f"git -C {tmp}/other fetch; {approve}", f"gh api --method PUT '{api}/environments/release' -F deployment_branch_policy=null",
                             f"gh api -X DELETE {api}/environments/release/deployment-branch-policies/1", "gh api graphql -F query=@approval.graphql", "gh api graphql --field query=@-",
@@ -641,7 +653,7 @@ class GuardTest(unittest.TestCase):
                             "gh release delete v0.1.6 --cleanup-tag -y", "gh release delete-asset v0.1.6 a.apk -y", "gh release edit v0.1.6 --tag v0.1.7", "gh pr create -fl maintainer-approved-1a", "gh repo deploy-key add key.pub"):
                 with self.subTest(command):
                     self.assertTrue(self.blocked(command, f"{tmp}/ours"))
-            for command in (f"{approve} -R someone/fork", f"{approve} --repo=gccammelli/pandy --body 'as in pandy-slicer-plugin'", "gh -R gccammelli/pandy pr review 7 --approve", "gh api -X PUT repos/gccammelli/pandy/environments/release -F wait_timer=1",
+            for command in ("gh pr review 5 --comment --body --approve", f"{approve} -R someone/fork", f"{approve} --repo=gccammelli/pandy --body 'as in pandy-slicer-plugin'", "gh -R gccammelli/pandy pr review 7 --approve", "gh api -X PUT repos/gccammelli/pandy/environments/release -F wait_timer=1",
                             "gh pr view 5", "gh pr checks 5", "gh pr create --title 'Approve faster' --body-file x.md", "gh pr review 5 --comment --body x", f"gh api '{api}/environments/release'", f"gh api -X GET {api}/environments -F per_page=5",
                             f"gh api {api}/issues/5/comments -F body=@answer.md", f"gh api -X PATCH {api}/pulls/5 -F body=@text.md", "gh api graphql -F number=5 -f query='query($number: Int!) { repository(name: \"x\") { id } }'",
                             "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { thread { id } } }'", "git commit -m 'Stop gh pr review --approve and git push --tags'", "git commit -m 'maintainer-approved labels name what goes'",

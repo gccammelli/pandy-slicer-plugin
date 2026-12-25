@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'equivalence'))
-from pandy_equiv.schema import parse
+from pandy_equiv.schema import check, parse
 from pandy_equiv.layout import build
 
 subprocess.run([sys.executable, str(ROOT / 'engine/orca/checkout.py')], check=True)
@@ -49,7 +49,9 @@ for group in ('machine_model_list', 'machine_list', 'process_list', 'filament_li
         target = editor / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / 'resources/profiles' / relative, target)
-(metadata / 'schema.json').write_text(json.dumps(parse((source / 'src/libslic3r/PrintConfig.cpp').read_text()), sort_keys=True, indent=1))
+schema = parse((source / 'src/libslic3r/PrintConfig.cpp').read_text(encoding='utf-8'))
+check(schema)
+(metadata / 'schema.json').write_text(json.dumps(schema, sort_keys=True, indent=1))
 tab = (source / 'src/slic3r/GUI/Tab.cpp').read_text()
 (metadata / 'layout.json').write_text(json.dumps({'process': build(tab, 'TabPrint'), 'filament': build(tab, 'TabFilament')}, indent=1))
 shutil.copy2(source / 'LICENSE.txt', metadata / 'LICENSE-OrcaSlicer.txt')

@@ -1544,9 +1544,6 @@
   "type": "coFloats"
  },
  "filament_dev_drying_cooling_temperature": {
-  "full_label": "Filament switch retraction length",
-  "label": "Filament switch retraction length",
-  "mode": "comSimple",
   "type": "coFloats"
  },
  "filament_dev_drying_softening_temperature": {
@@ -2348,10 +2345,7 @@
   "type": "coBool"
  },
  "has_scarf_joint_seam": {
-  "category": "Machine limits",
-  "min": 0.0,
   "mode": "comAdvanced",
-  "sidetext": "mm/s",
   "type": "coBool"
  },
  "head_wrap_detect_zone": {

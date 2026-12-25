@@ -11,8 +11,8 @@ from pathlib import Path
 ADD = re.compile(r'def\s*=\s*this->add(?:_nullable)?\(\s*"([A-Za-z0-9_]+)"\s*,\s*(co[A-Za-z]+)\s*\)')
 
 
-TEXT = r'"(?:[^"\\]|\\.)*"'
-TEXTS = rf'{TEXT}(?:\s*{TEXT})*'  # C++ joins literals that follow each other
+TEXT = r'(?:u8)?"(?:[^"\\]|\\.)*"'
+TEXTS = rf'{TEXT}(?:\s*{TEXT})*'  # C++ joins literals that follow each other; u8 is how OrcaSlicer writes units
 
 
 def unescape(text: str) -> str:
@@ -23,13 +23,15 @@ def unescape(text: str) -> str:
 
 def literal(source: str) -> str:
     """The text of one or more C string literals in a row."""
-    return "".join(unescape(t[1:-1]) for t in re.findall(TEXT, source))
+    return "".join(unescape(t.removeprefix("u8")[1:-1]) for t in re.findall(TEXT, source))
 
 
 def choices(body: str, name: str, known: dict) -> list:
-    """The option's enum_values or enum_labels: added one by one, or taken over from another option."""
+    """The option's enum_values or enum_labels: added one by one, set as one list, or taken over from another option."""
     if other := re.search(rf'def->{name}\s*=\s*(\w+)->{name}\s*;', body):
         return known.get(other[1], {}).get(name, [])
+    if whole := re.search(rf"def->{name}\s*=\s*\{{((?:{TEXT}|[^\"}}])*)\}}", body):
+        return [literal(t) for t in re.findall(TEXTS, whole[1])]
     return [literal(t) for t in re.findall(rf'def->{name}\.(?:push_back|emplace_back)\(\s*(?:_?L\(\s*)?({TEXTS})', body)]
 
 
@@ -41,6 +43,7 @@ def parse(src: str) -> dict:
         body = src[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(src)]
         # Stop at the end of the function holding the definitions.
         body = body.split("\n}\n", 1)[0]
+        body = body.split("this->add", 1)[0]  # an option whose name is put together in a loop
         key, typ = m.group(1), m.group(2)
         e = {"type": typ}
         for name in ("min", "max"):
@@ -69,10 +72,17 @@ def parse(src: str) -> dict:
 
 
 def check(schema: dict):
-    """Fails when a choice has no list: the app could only offer it as a text to type."""
+    """Fails when a choice has no list: the app could only offer it as a text to type. And when a text is broken."""
     empty = sorted(k for k, v in schema.items() if v["type"].startswith("coEnum") and not v.get("enum"))
     if empty:
         raise SystemExit(f"Choices filled in a way schema.py doesn't read: {', '.join(empty)}")
+    check_texts(schema)
+
+
+def check_texts(value):
+    """Fails on UTF-8 read one byte at a time, "Â°" for "°": upstream's English texts have none of these letters."""
+    if broken := re.findall(r'[^"]{0,20}[ÂÃâ][\u0080-\u00bf\u20ac][^"]{0,10}', json.dumps(value, ensure_ascii=False)):
+        raise SystemExit(f"Texts whose UTF-8 was read wrongly: {broken[:5]}")
 
 
 if __name__ == "__main__":

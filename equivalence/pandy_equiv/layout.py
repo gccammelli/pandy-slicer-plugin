@@ -58,7 +58,7 @@ def check(src: str, func: str, pages: list, options):
 
 
 if __name__ == "__main__":
-    src = Path(sys.argv[1]).read_text()
+    src = Path(sys.argv[1]).read_text(encoding="utf-8")
     out = {"process": build(src, "TabPrint"), "filament": build(src, "TabFilament")}
     options = json.loads(Path(__file__).resolve().parents[1].joinpath("schema.json").read_text())  # regenerate it first
     check(src, "TabPrint", out["process"], options)

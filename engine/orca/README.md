@@ -1,6 +1,6 @@
 # OrcaSlicer engine
 
-OrcaSlicer **2.5.0**, commit `40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19`, is
+OrcaSlicer **2.5.4**, commit `74449c731fb5ebcbb13dd950aa2016feef83a76c`, is
 pinned in `source.json`. The checkout helper refuses a different or modified
 source tree. The upstream slicing sources are not edited.
 
@@ -34,7 +34,23 @@ python3 engine/orca/package.py
 
 Builds default to two concurrent compiler processes. `make` recipes that request
 unbounded parallelism are capped by the wrapper in this directory. Override
-`JOBS` when appropriate for available memory.
+`JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
+another image than `pandy-orca-build`.
+
+`docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
+(snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
+The engine was built and tested with:
+
+| Package | Version |
+|---|---|
+| clang-18, lld-18 | 1:18.1.3-1ubuntu1 |
+| g++-14, libstdc++-14-dev | 14.2.0-4ubuntu2~24.04.1 |
+| g++-14-aarch64-linux-gnu, libstdc++-14-dev-arm64-cross | 14.2.0-4ubuntu2~24.04.1cross1 |
+| libc6-dev (x86-64) | 2.39-0ubuntu8.9 |
+| libc6-dev-arm64-cross | 2.39-0ubuntu8cross1 |
+| libssl-dev (arm64) | 3.0.13-0ubuntu3.16 |
+| libcurl4-openssl-dev (arm64) | 8.5.0-2ubuntu10.16 |
+| libglib2.0-dev (arm64) | 2.80.0-6ubuntu3.10 |
 
 The headless target compiles upstream `OrcaSlicer.cpp` and the required plate/GUI
 sources. It reuses the Bambu port's Android startup/resource-location shims.
@@ -53,9 +69,14 @@ into Bambu's catalog ids for `slice_info.config`; it reads
 (flush volumes between two filaments are computed from their colours). Each was
 found by the trap it replaced.
 
-Orca links Ubuntu's libexpat on Linux. The ARM engine links the same Ubuntu
-package version built for arm64 (see `docker/Dockerfile`), next to OpenSSL and
-curl. OCCT's display library names X11 and the GUI names fontconfig; the static
+`headless.c` answers the one question Orca's start-up code asks the desktop web
+view before it reads the command line; the answer only selects environment
+variables for desktop windows.
+
+Orca builds its own pinned libexpat (2.10.0) in its dependency tree when the
+system's is older, as Ubuntu 24.04's is; both architectures link that copy.
+OpenSSL and curl for ARM are Ubuntu's arm64 packages (see
+`../docker/Dockerfile`). OCCT's display library names X11 and the GUI names fontconfig; the static
 ARM engine has neither, so empty archives stand in and their functions become
 traps.
 
@@ -84,6 +105,20 @@ matrix results, and `tests/eigen-parity.sh` builds it for both architectures,
 runs the arm64 one under qemu and fails on any difference (a few seconds, in the
 qemu image described under Validation). Run it after every dependency build and
 before anything else after an Eigen update.
+
+## Updating Orca
+
+1. Check that the upstream release is published and set its tag, commit, AppImage
+   URL and SHA-256 in `source.json`.
+2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
+   `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
+   `.comment` section. Start-up code that newly calls the desktop GUI needs an
+   entry in `headless.c`, or the engine aborts.
+3. Set the version in `EngineKind.kt` and in the documents that name it.
+4. Run `smoke.py reference --all`, then regenerate the job fixture with
+   `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
+5. Build both architectures, run `tests/eigen-parity.sh`, `smoke.py engine --all`
+   and the unit tests, then the phone checks under Validation.
 
 ## Presets and protocol
 

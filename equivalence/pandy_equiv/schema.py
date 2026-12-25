@@ -13,7 +13,7 @@ ADD = re.compile(r'def\s*=\s*this->add(?:_nullable)?\(\s*"([A-Za-z0-9_]+)"\s*,\s
 def unescape(text: str) -> str:
     """A C string literal's escapes read, and the rest kept as it is. Decoding the whole literal with "unicode_escape"
     reads its UTF-8 bytes one character each: "°" came out as "Â°" and "mm²" as "mmÂ²"."""
-    return re.sub(r"\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)", lambda m: m.group(0).encode().decode("unicode_escape"), text)
+    return re.sub(r"\\(?:x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0-7]{1,3}|.)", lambda m: m.group(0).encode().decode("unicode_escape"), text)
 
 
 def parse(src: str) -> dict:

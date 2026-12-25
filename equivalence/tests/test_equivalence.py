@@ -89,14 +89,52 @@ class EquivalenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
                 patch.dict(cases.PRINTERS, {'M': ('M', 'P', 'F')}):
             plain = cases.make('M')
-            self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json', '--slice', '0',
-                              '--export-3mf', 'out.gcode.3mf', 'model.3mf'], cases.materialise(plain, Path(tmp) / 'a'))
+            self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json',
+                              '--arrange', '0', '--slice', '0', '--export-3mf', 'out.gcode.3mf', 'model.3mf'], cases.materialise(plain, Path(tmp) / 'a'))
             flow = cases.make('M', nozzle_volume_type=['High Flow', 'Standard'])
             self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json',
-                              '--nozzle-volume-type', 'High Flow,Standard', '--slice', '0', '--export-3mf', 'out.gcode.3mf', 'model.3mf'],
+                              '--nozzle-volume-type', 'High Flow,Standard', '--arrange', '0', '--slice', '0', '--export-3mf', 'out.gcode.3mf', 'model.3mf'],
                              cases.materialise(flow, Path(tmp) / 'b'))
             self.assertNotEqual(plain['id'], flow['id'])
             self.assertNotIn('nozzle_volume_type', (Path(tmp) / 'b' / 'machine.json').read_text())
+
+    def test_the_plate_is_sliced_as_placed_like_the_app(self):
+        # PlacementTest in the app expects the same numbers.
+        square = lambda x, y: ['0x0', f'{x}x0', f'{x}x{y}', f'0x{y}']
+        dual = ['0x0,325x0,325x320,0x320', '25x0,350x0,350x320,25x320']
+        for machine, tower in ((dict(printable_area=square(256, 256)), (15, 220)), (dict(printable_area=square(180, 180)), (15, 144)),
+                               (dict(printable_area=square(330, 320)), (15, 220)),
+                               (dict(printable_area=square(350, 320), extruder_printable_area=dual), (40, 220)),
+                               (dict(printable_area=square(256, 256), extruder_printable_area=['20.5x0,256x0,256x256,20.5x256']), (36, 220))):
+            self.assertEqual(['--arrange', '0', f'--wipe-tower-x={tower[0]}', f'--wipe-tower-y={tower[1]}'], cases.placement_arguments(machine))
+
+    def test_layouts_are_printable_without_rearranging(self):
+        def boxes(plate):
+            for o in plate:
+                v = models.MODELS[o['model']]().v
+                w, h = (max(p[i] for p in v) - min(p[i] for p in v) for i in (0, 1))
+                yield o['x'] - w / 2, o['y'] - h / 2, o['x'] + w / 2, o['y'] + h / 2
+
+        by_object = {'print_sequence': 'by object'}
+        for names, overrides, bed, gap in ((cases.FEATURES, {}, 180, 10), (cases.FEATURES, by_object, 256, 70),
+                                           (('cube', 'cylinder', 'sphere', 'torus', 'gear'), {}, 256, 10),
+                                           (('overhangs', 'torus'), {}, 180, 10)):
+            found = list(boxes(cases.plate(*names, overrides=overrides)))
+            for i, a in enumerate(found):
+                self.assertTrue(all(abs(v - 128) < bed / 2 for v in a), names)
+                for b in found[:i]:
+                    self.assertGreaterEqual(max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3]), gap, names)
+
+    def test_objects_stand_in_the_middle_of_the_printers_plate(self):
+        class Small(FakePresets):
+            def resolve(self, name):
+                return {**super().resolve(name), **({'printable_area': ['0x0', '180x0', '180x180', '0x180']} if name == 'M' else {})}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=Small()):
+            p = Path(tmp); cases.materialise(example(), p)
+            with zipfile.ZipFile(p / 'model.3mf') as z:
+                item = z.read('3D/3dmodel.model').decode().split('<item ')[1]
+            size = max(v[0] for v in models.MODELS['cube']().v)
+            self.assertIn(f'{90 - size / 2:.6f} {90 - size / 2:.6f} 0.000000"', item)
 
     def test_success_must_contain_effective_settings(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()):

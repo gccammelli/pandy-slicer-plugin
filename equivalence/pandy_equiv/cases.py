@@ -11,6 +11,7 @@ Suites:
 Invalid values are kept on purpose: the engine must then fail exactly like the reference does."""
 import hashlib
 import json
+import math
 import random
 from functools import lru_cache
 from pathlib import Path
@@ -24,18 +25,27 @@ PROFILES = HERE.parent / "profiles.json"   # written by `run.py profiles` from t
 PRINTERS = {k: tuple(v) for k, v in json.loads(PROFILES.read_text())["printers"].items()} if PROFILES.exists() else {}
 
 
-def plate(*names, centre=(128.0, 128.0), spacing=40.0):
-    """Objects in a row centred on the bed."""
-    n = len(names)
-    return [{"model": m, "x": centre[0] + (i - (n - 1) / 2) * spacing, "y": centre[1]} for i, m in enumerate(names)]
+# The plate is sliced as placed, so the layout itself must be printable. Objects printed one after another need room for
+# the toolhead between them.
+CENTRE = (128.0, 128.0)
+BY_LAYER_SPACING = 70.0
+BY_OBJECT_SPACING = 125.0
+FEATURES = ("overhangs", "bridge", "tube", "thin")
 
 
-FEATURE_PLATE = plate("overhangs", "bridge", "tube", "thin", spacing=45.0)
+def plate(*names, overrides=None):
+    """Objects in a grid centred on a 256 mm bed; materialise() moves them to the middle of the case's printer."""
+    spacing = BY_OBJECT_SPACING if (overrides or {}).get("print_sequence") == "by object" else BY_LAYER_SPACING
+    columns = math.ceil(math.sqrt(len(names)))
+    rows = math.ceil(len(names) / columns)
+    return [{"model": n, "x": CENTRE[0] + (i % columns - (columns - 1) / 2) * spacing,
+             "y": CENTRE[1] + (i // columns - (rows - 1) / 2) * spacing, "filament": 1} for i, n in enumerate(names)]
 
 
 # Bumped whenever materialise() changes what the slicer gets for the same case. Version 3 resolves complete
-# printer, process and filament profiles and records their values in the case identity.
-INPUT_FORMAT = 3
+# printer, process and filament profiles and records their values in the case identity. Version 4 slices the plate as
+# placed, as the app does, instead of letting the slicer rearrange it.
+INPUT_FORMAT = 4
 BLOCKED_OPTIONS = {"post_process", "filename_format", "gcode_substitutions"}
 
 
@@ -70,7 +80,7 @@ def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=N
     if nozzle_volume_type:
         args = [*(args or []), "--nozzle-volume-type", ",".join(nozzle_volume_type)]
     c = {"printer": p, "process": process or default_process, "filaments": filaments or [pla],
-         "objects": objects or FEATURE_PLATE, "process_overrides": overrides or {},
+         "objects": objects or plate(*FEATURES, overrides=overrides), "process_overrides": overrides or {},
          "filament_overrides": filament_overrides or {}, "args": args or [], "note": note}
     c["id"] = case_id(c)
     return c
@@ -79,14 +89,14 @@ def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=N
 def smoke():
     cases = [make(k, note=f"{k}: default process, PLA, feature plate") for k in PRINTERS]
     cases += [
-        make("X1 Carbon", plate("cube", "cylinder", "sphere", "torus", "gear", spacing=36), note="five objects"),
+        make("X1 Carbon", plate("cube", "cylinder", "sphere", "torus", "gear"), note="five objects"),
         make("X1 Carbon", plate("tower"), note="tall thin tower (cooling, minimum layer time)"),
         make("X1 Carbon", plate("sphere"), overrides={"enable_support": "1", "support_type": "tree(auto)"}, note="tree supports"),
         make("X1 Carbon", plate("overhangs"), overrides={"enable_support": "1", "support_type": "normal(auto)"}, note="normal supports"),
         make("X1 Carbon", plate("cube", "cylinder"), filaments=["Bambu PLA Basic @BBL X1C", "Bambu PETG HF @BBL X1C"],
              note="two filaments (prime tower)"),
         make("A1", plate("cube"), overrides={"spiral_mode": "1", "wall_loops": "1", "top_shell_layers": "0", "sparse_infill_density": "0%"}, note="vase mode"),
-        make("X1 Carbon", plate("cube", "cube", "cube"), overrides={"print_sequence": "by object"}, note="sequential printing"),
+        make("X1 Carbon", plate("cube", "cube", "cube", overrides={"print_sequence": "by object"}), overrides={"print_sequence": "by object"}, note="sequential printing"),
         make("X1 Carbon", plate("sphere"), overrides={"ironing_type": "top"}, note="ironing"),
         make("X1 Carbon", plate("torus"), overrides={"fuzzy_skin": "all"}, note="fuzzy skin (random: seeded?)"),
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "arachne"}, note="Arachne walls"),
@@ -164,12 +174,29 @@ def random_cases(seed: int, count: int, printer=None, per_case=12):
         picked = {}
         for kind, key, v in rng.sample(choices, min(per_case, len(choices))):
             picked.setdefault((kind, key), v)
+        overrides = {k: v for (kind, k), v in picked.items() if kind == "p"}
         # Benchy is a large real-world model covered by its own slow suite and matrix row.
-        objs = plate(*rng.sample(sorted(k for k in models.MODELS if k != "benchy"), rng.randint(1, 3)), spacing=45.0)
-        cases.append(make(pk, objects=objs, overrides={k: v for (kind, k), v in picked.items() if kind == "p"},
+        objs = plate(*rng.sample(sorted(k for k in models.MODELS if k != "benchy"), rng.randint(1, 3)), overrides=overrides)
+        cases.append(make(pk, objects=objs, overrides=overrides,
                           filament_overrides={k: v for (kind, k), v in picked.items() if kind == "f"},
                           note=f"random seed {seed} #{i}"))
     return cases
+
+
+def _area(outline):
+    """(min x, min y, max x, max y) of an outline such as ["0x0", "256x0", "256x256", "0x256"]."""
+    points = [tuple(float(v) for v in p.strip().split("x")) for p in outline]
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def placement_arguments(machine: dict) -> list:
+    """The app's Placement.arguments(): no rearranging, and a place for the prime tower on the printer's plate."""
+    if "printable_area" not in machine:
+        return ["--arrange", "0"]
+    areas = [_area(machine["printable_area"])] + [_area(a.split(",")) for a in machine.get("extruder_printable_area") or []]
+    left, back = max(a[0] for a in areas), min(a[3] for a in areas)
+    return ["--arrange", "0", f"--wipe-tower-x={max(15, math.ceil(left + 15))}", f"--wipe-tower-y={min(220, math.floor(back - 36))}"]
 
 
 def materialise(case: dict, d: Path) -> list:
@@ -177,16 +204,19 @@ def materialise(case: dict, d: Path) -> list:
     d.mkdir(parents=True, exist_ok=True)
     if BLOCKED_OPTIONS.intersection(case["process_overrides"]) or BLOCKED_OPTIONS.intersection(case["filament_overrides"]):
         raise ValueError("The case contains an option blocked by the app")
+    resolved = resolved_profiles(case)
+    left, front, right, back = _area(resolved["machine"].get("printable_area", ["0x0", "256x0", "256x256", "0x256"]))
+    dx, dy = (left + right) / 2 - CENTRE[0], (front + back) / 2 - CENTRE[1]
     objs = []
     for i, o in enumerate(case["objects"]):
+        x, y = o["x"] + dx, o["y"] + dy
         mesh = models.MODELS[o["model"]]()
         if o["model"] == "benchy":
-            mesh, placement = models.editor_placement(mesh, o["x"], o["y"])
+            mesh, placement = models.editor_placement(mesh, x, y)
             objs.append(("3DBenchy", mesh, placement))
         else:
-            objs.append((f"{o['model']}_{i + 1}", mesh, models.centred(mesh, o["x"], o["y"])))
+            objs.append((f"{o['model']}_{i + 1}", mesh, models.centred(mesh, x, y)))
     models.write_3mf(d / "model.3mf", objs)
-    resolved = resolved_profiles(case)
     machine = {**resolved["machine"], "type": "machine", "name": "case printer", "from": "User", "inherits": case["printer"],
                "printer_settings_id": "case printer"}
     process = {**resolved["process"], "type": "process", "name": "case process", "from": "User", "inherits": case["process"],
@@ -202,4 +232,4 @@ def materialise(case: dict, d: Path) -> list:
         fil_files.append(f"filament{i}.json")
     (d / "case.json").write_text(json.dumps(case, indent=1, sort_keys=True))
     return ["--load-settings", "machine.json;process.json", "--load-filaments", ";".join(fil_files),
-            *case["args"], "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"]
+            *case["args"], *placement_arguments(resolved["machine"]), "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"]

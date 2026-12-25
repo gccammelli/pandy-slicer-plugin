@@ -10,20 +10,22 @@ import kotlin.test.assertTrue
 class NozzleVolumeTypeTest {
     private val schema = Schema(mapOf("wall_loops" to OptionDef("coInt")), Layout(emptyList(), emptyList()))
     private val base = """{"version":1,"printer":"Bambu Lab X2D 0.4 nozzle","process":"0.20mm Standard @BBL X2D","filaments":["PLA"]"""
+    /** Profiles without this printer: its plate, and so the prime tower's place ([PlacementTest]), is not known. */
+    private val noPlate = PresetLibrary(ProfileSource { if (it == "profiles/BBL.json") "{}" else null })
     private fun parse(extra: String) = PluginJob.parse("$base$extra}", byteArrayOf(1), schema)
 
     @Test fun anOldJobHasNoVolumeTypesAndTheSameArguments() {
         val job = parse("")
         assertNull(job.nozzleVolumeTypes)
-        assertEquals(listOf("--load-settings", "machine.json;process.json", "--load-filaments", "filament1.json", "--slice", "0",
-            "--export-3mf", "out.gcode.3mf", "model.3mf"), job.arguments())
+        assertEquals(listOf("--load-settings", "machine.json;process.json", "--load-filaments", "filament1.json",
+            "--arrange", "0", "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"), job.arguments(noPlate))
     }
 
     @Test fun volumeTypesGoToTheCommandLineOnePerExtruderLeftFirst() {
         val job = parse(""","nozzle_volume_type":["High Flow","Standard"]""")
         assertEquals(listOf("High Flow", "Standard"), job.nozzleVolumeTypes)
         assertEquals(listOf("--load-settings", "machine.json;process.json", "--load-filaments", "filament1.json",
-            "--nozzle-volume-type", "High Flow,Standard", "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"), job.arguments())
+            "--nozzle-volume-type", "High Flow,Standard", "--arrange", "0", "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"), job.arguments(noPlate))
         for (t in SliceJob.NOZZLE_VOLUME_TYPES) assertEquals(listOf(t), parse(""","nozzle_volume_type":["$t"]""").nozzleVolumeTypes)
     }
 

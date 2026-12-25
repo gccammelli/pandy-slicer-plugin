@@ -8,6 +8,8 @@ def test_utf8_survives_and_c_escapes_are_read():
     assert unescape("∆°C") == "∆°C"
     assert unescape(r"line\nnext \"quoted\" back\\slash") == 'line\nnext "quoted" back\\slash'
     assert unescape(r"\xB0 and \101") == "° and A"
+    # OrcaSlicer writes some texts with universal character names.
+    assert unescape(r"it\u2019s \U00002103") == "it’s ℃"
 
 
 def test_parse_keeps_the_degree_sign():

@@ -1,4 +1,5 @@
 """The gate must refuse whenever something is missing: one complete case, then each piece taken away or spoiled."""
+import hashlib
 import json
 import os
 import subprocess
@@ -113,11 +114,21 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge([{**r, "engine_inputs": "other"} if r["kind"] == "parity" else r for r in GOOD]))
 
     def test_differences_need_a_listed_reason(self):
-        found = [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": "differs"}}]
-        self.assertTrue(judge(found))
-        self.assertEqual([], judge(found, {**NEED, "known": {"bambu": {"vase": "reason"}}}))
-        broken = [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": "failed"}}]
-        self.assertTrue(judge(broken, {**NEED, "known": {"bambu": {"vase": "reason"}}}), "only a G-code difference can be excused")
+        passed = {"comparison": "fuzzy-walls", "sha256": "now", "passed": True}
+        listed = {**NEED, "known": {"bambu": {"vase": passed}}}
+
+        def differs(excused, result="differs"):
+            return [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": result}, **excused}]
+        self.assertEqual([], judge(differs({"excused": {"vase": passed}}), listed))
+        self.assertTrue(judge(differs({"excused": {"vase": passed}}, "failed"), listed), "only a G-code difference can be excused")
+        self.assertEqual([], judge(differs({}, "same"), listed), "a case that matched needs no excuse")
+        for why, excused in (("a record from before", {}), ("another comparison's code", {"excused": {"vase": {**passed, "sha256": "before"}}}),
+                             ("another comparison", {"excused": {"vase": {**passed, "comparison": "any"}}}), ("not in every run", {"excused": {}}),
+                             ("failed", {"excused": {"vase": {**passed, "passed": False}}}), ("no hash", {"excused": {"vase": {"comparison": "fuzzy-walls", "passed": True}}}),
+                             ("not a list of cases", {"excused": "vase"}), ("just named", {"excused": {"vase": True}})):
+            self.assertTrue(judge(differs(excused), listed), why)
+        for result in ("differs", "same"):
+            self.assertTrue(judge(differs({"excused": {"vase": passed}}, result)), "excused without an entry")
         for cases in ({}, {"cube": "same"}):
             self.assertTrue(judge([*GOOD, {**parity("bambu"), "cases": cases}]))
         self.assertTrue(judge([*GOOD, {**parity("orca"), "eigen": False}]))
@@ -259,7 +270,11 @@ class RequirementsTest(unittest.TestCase):
     def test_known_differences_need_reasons(self):
         listed = {"bambu 1.1": {"vase": "fuzzy-walls: Differs like the official build differs from itself"}}
         kind = Path(gate.ENGINE_KIND).read_text().replace('"1.0"', '"1.1"')
-        self.assertEqual({"bambu": listed["bambu 1.1"]}, self.need({gate.ENGINE_KIND: kind, gate.KNOWN_DIFFERENCES: json.dumps(listed)})["known"])
+        with self.assertRaisesRegex(gate.Refused, "variation.py"):
+            self.need({gate.ENGINE_KIND: kind, gate.KNOWN_DIFFERENCES: json.dumps(listed)})
+        for code in ("one", "another"):  # of the commit that is judged, whatever this checkout has
+            known = self.need({gate.ENGINE_KIND: kind, gate.KNOWN_DIFFERENCES: json.dumps(listed), gate.VARIATION: code})["known"]
+            self.assertEqual({"bambu": {"vase": {"comparison": "fuzzy-walls", "sha256": hashlib.sha256(code.encode()).hexdigest(), "passed": True}}}, known)
         with self.assertRaises(gate.Refused):
             self.need({gate.KNOWN_DIFFERENCES: '{"bambu 1.1": {"vase": "ok"}}'})
         for unchecked in ("Differs like the official build differs from itself", "anything: Differs like the official build differs from itself"):

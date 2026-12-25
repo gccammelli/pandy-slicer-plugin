@@ -46,6 +46,7 @@ CATALOG = "tools/gate/catalog.json"
 # name of the comparison (variation.py) that has to pass every time.
 KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
 COMPARISONS = ("fuzzy-walls",)
+VARIATION = "tools/gate/variation.py"
 
 
 class Refused(Exception):
@@ -151,6 +152,7 @@ def approval_label(removed: list) -> str:
 
 
 def known_differences(commit: str, engine: str, version: str) -> dict:
+    """Case -> what a record has to say about it: the comparison that [commit] lists for it, in [commit]'s own version."""
     if KNOWN_DIFFERENCES not in tree(commit):
         return {}
     listed = json.loads(show(commit, KNOWN_DIFFERENCES)).get(f"{engine} {version}", {})
@@ -158,7 +160,10 @@ def known_differences(commit: str, engine: str, version: str) -> dict:
         raise Refused(f"{KNOWN_DIFFERENCES}: every known difference needs a reason")
     if unchecked := sorted(name for name, reason in listed.items() if reason.partition(": ")[0] not in COMPARISONS):
         raise Refused(f"{KNOWN_DIFFERENCES}: no known comparison is named for {', '.join(unchecked)}")
-    return listed
+    if listed and VARIATION not in tree(commit):
+        raise Refused(f"{KNOWN_DIFFERENCES} needs {VARIATION}")
+    version = hashlib.sha256(show(commit, VARIATION).encode()).hexdigest() if listed else None
+    return {name: {"comparison": reason.partition(": ")[0], "sha256": version, "passed": True} for name, reason in listed.items()}
 
 
 def requirements(base: str, head: str) -> dict:
@@ -276,8 +281,13 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
     problems += [f"the phone build of {engine} differs from the official build: {name}" for name, result in sorted(arm.items()) if result != "same"]
     if engine == "orca" and record.get("eigen") is not True:
         problems.append("the eigen-parity test of orca's maths library hasn't passed")
-    return problems + [f"{engine} differs from the official build: {name}" for name, result in sorted(cases.items())
-                       if not (result == "same" or result == "differs" and name in known)]
+    excused = record.get("excused") or {}
+    if not isinstance(excused, dict):
+        return problems + [f"the comparison of {engine} doesn't say how its differences were judged"]
+    problems += [f"the comparison of {engine} excuses {name}, which has no known difference" for name in sorted(excused.keys() - known.keys())]
+    # Not every record was made with the comparison the entry names now: without exactly that one, nothing is excused.
+    return problems + [f"{engine} differs from the official build: {name}" + (f" (not judged by this commit's {known[name]['comparison']})" if name in known else "")
+                       for name, result in sorted(cases.items()) if not (result == "same" or result == "differs" and name in known and excused.get(name) == known[name])]
 
 
 def other_binary(phone, parity, engine: str) -> list:

@@ -432,11 +432,24 @@ class ParityTest(unittest.TestCase):
         self.assertEqual("failed", self.comparisons({"a": lambda n: n > 0}, unsafe=["a"])[0]["a"])
 
     def test_a_known_difference_has_to_pass_its_comparison_every_time(self):
-        never, known = {"a": lambda n: True, "b": lambda n: False}, {"b": "fuzzy-walls: random on purpose"}
-        self.assertEqual("differs", self.comparisons(never, "fits", known=known)[0]["b"])
+        judged = {"comparison": "fuzzy-walls", "sha256": hashlib.sha256((HERE / "variation.py").read_bytes()).hexdigest(), "passed": True}
+        never, known = {"a": lambda n: True, "b": lambda n: False}, {"b": judged}
+        cases, _, extra, _ = self.comparisons(never, "fits", known=known)
+        self.assertEqual(("differs", {"b": judged}), (cases["b"], extra["excused"]))
+        self.assertEqual({}, self.comparisons({"b": lambda n: True}, "no difference", known=known)[2]["excused"])
+        self.assertEqual({}, self.comparisons(never, "not listed at all")[2]["excused"])
+        with self.assertRaisesRegex(SystemExit, "another variation.py"):
+            self.comparisons(never, "other tools", known={"b": {**judged, "sha256": "0"}})
         with contextlib.redirect_stdout(io.StringIO()) as said:
             cases, _, extra, calls = self.comparisons(never, "once too far", known=known, unexplained=lambda n: ["a wall left out"] if n == 7 else [])
         self.assertEqual(("failed", 1, 10), (cases["b"], extra["counts"]["b"]["failed"], len(calls)))
+        # A run that differed without being judged, as an older tool would have written it, excuses nothing.
+        ledger = self.root / "state/bambu-parity.jsonl"
+        self.comparisons(never, "one unjudged", known=known)
+        lines = [json.loads(l) for l in ledger.read_text().splitlines()]
+        next(l for l in lines if l["inputs"] == "one unjudged" and l["explained"])["explained"] = []
+        ledger.write_text("".join(json.dumps(l) + "\n" for l in lines))
+        self.assertEqual({}, self.comparisons(never, "one unjudged", known=known)[2]["excused"])
         self.assertIn("a wall left out", said.getvalue())
         self.assertEqual("differs", self.comparisons(never, "not listed", unexplained=lambda n: ["x"])[0]["b"], "refused by gate.parity_problems")
 

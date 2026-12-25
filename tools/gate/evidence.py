@@ -436,6 +436,8 @@ def bambu_parity(inputs: str, binary: str, known: dict) -> tuple:
     used to try until something matches. A case in [known] may differ, but only as far as its comparison allows, each time."""
     # Runs that were judged by another version of the comparisons don't count.
     judged = hashlib.sha256((HERE / "variation.py").read_bytes()).hexdigest()
+    if any(entry["sha256"] != judged for entry in known.values()):
+        raise SystemExit("These tools judge by another variation.py than the commit's. Nothing was posted.")
     ledger = STATE / "bambu-parity.jsonl"
     ledger.parent.mkdir(parents=True, exist_ok=True)
 
@@ -459,13 +461,17 @@ def bambu_parity(inputs: str, binary: str, known: dict) -> tuple:
         results = {r["id"]: row_result(r, suite == STABLE) for r in rows}
         # run.py keeps the G-code of every row it failed.
         results |= {r["id"]: "failed" for r in rows if results[r["id"]] == "differs" and r["status"] == "FAIL" and unsafe(out, r, image)}
+        explained = []
         for r in rows:
-            if results[r["id"]] == "differs" and r["id"] in known and (found := unexplained(out, r, image, known[r["id"]].partition(": ")[0])):
-                print(f"{r['id']} differs more than it may: {'; '.join(found[:5])}")
-                results[r["id"]] = "failed"
+            if results[r["id"]] == "differs" and r["id"] in known:
+                if found := unexplained(out, r, image, known[r["id"]]["comparison"]):
+                    print(f"{r['id']} differs more than it may: {'; '.join(found[:5])}")
+                    results[r["id"]] = "failed"
+                else:
+                    explained.append(r["id"])
         with ledger.open("a") as f:
             f.write(json.dumps({"inputs": inputs, "binary": binary, "judged": judged, "suite": suite if build == "x86_64" else ARM, "ref_runs": ref_runs, "reference_image": image,
-                                "cases": results}) + "\n")
+                                "cases": results, "explained": explained}) + "\n")
 
     while sum(r["suite"] == STABLE for r in rounds()) < gate.STABLE_RUNS:
         compare(STABLE, 1)
@@ -480,8 +486,10 @@ def bambu_parity(inputs: str, binary: str, known: dict) -> tuple:
     stable, arm = ([r for r in done if r["suite"] == suite] for suite in (STABLE, ARM))
     counts = tally([r for r in done if r["suite"] not in (STABLE, ARM)])
     smoke = [r for r in done if r["suite"] == "smoke"]
+    differed = {n: [r for r in done if r["cases"].get(n) == "differs"] for n in known}
+    excused = {n: known[n] for n, runs in differed.items() if runs and all(n in r.get("explained", []) for r in runs)}
     return {n: result_of(c) for n, c in counts.items()}, None, {
-        "stable_runs": len(stable), "stable": every_time(stable), "arm_runs": len(arm), "arm": every_time(arm), "runs": len(smoke), "ref_runs": min(r["ref_runs"] for r in smoke), "counts": counts, "reference_images": sorted({str(r["reference_image"]) for r in done})}
+        "stable_runs": len(stable), "stable": every_time(stable), "arm_runs": len(arm), "arm": every_time(arm), "runs": len(smoke), "ref_runs": min(r["ref_runs"] for r in smoke), "counts": counts, "excused": excused, "reference_images": sorted({str(r["reference_image"]) for r in done})}
 
 
 def shipped(engine: Path) -> str:

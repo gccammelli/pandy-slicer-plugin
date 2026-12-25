@@ -31,7 +31,8 @@ if `known-differences.json` names the comparison in `variation.py` that bounds t
     {"bambu 02.09.02.65": {"<case id>": "<comparison>: why this difference is harmless, and what isn't checked"}}
 
 That comparison then has to pass in every run: one official slice must agree on everything that doesn't vary by design.
-Runs judged by another version of it don't count. Lost settings, refused slices and failed safety checks can't be excused.
+Runs judged by another version of it don't count: the record names the comparison and the hash of `variation.py`, and the gate takes
+only the ones of the commit it judges. Lost settings, refused slices and failed safety checks can't be excused.
 
 ## Producing the proof
 

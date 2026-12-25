@@ -82,6 +82,25 @@ def test_u8_literals_are_read():
     assert (schema["angle"]["sidetext"], schema["angle"]["tooltip"], schema["speed"]["sidetext"]) == ("°", "At 45° or ℃", "mm/s² or %")
 
 
+def test_limits_are_read_however_upstream_writes_them():
+    src = '''const int max_temp = 360; const int min_print_temp = 165;
+    def = this->add("nozzle_temperature", coInts); def->min = min_print_temp; def->max = max_temp;
+    def = this->add("ooze", coInt); def->min = -max_temp; def->max = max_temp;
+    def = this->add("gap", coFloat); def->min = 0.01f; def->max = 1e3;
+    def = this->add("shift", coFloat); def->min = -.5; def->max = 2.; def->max_literal = 10;
+    def = this->add("free", coFloat);'''
+    schema = parse(src)
+    assert {k: (v.get("min"), v.get("max")) for k, v in schema.items()} == {
+        "nozzle_temperature": (165.0, 360.0), "ooze": (-360.0, 360.0), "gap": (0.01, 1000.0), "shift": (-0.5, 2.0), "free": (None, None)}
+
+
+@pytest.mark.parametrize("limit", ["other_temp", "max_temp / 2", "get_limit()", "twice"])
+def test_a_limit_that_cant_be_read_is_an_error(limit):
+    src = f'const int max_temp = 360; const int twice = 1; const int twice = 2; def = this->add("heat", coInt); def->max = {limit};'
+    with pytest.raises(SystemExit, match="heat: max"):
+        parse(src)
+
+
 def test_an_option_ends_where_a_loop_adds_others():
     src = '''def = this->add("seam", coBool);
     def->label = L("Seam");

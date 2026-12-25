@@ -1597,6 +1597,7 @@
  },
  "filament_flush_temp": {
   "label": "Flush temperature",
+  "max": 360.0,
   "min": 0.0,
   "mode": "comAdvanced",
   "sidetext": "\u00b0C",
@@ -1605,6 +1606,7 @@
  },
  "filament_flush_temp_fast": {
   "label": "Flush temperature",
+  "max": 360.0,
   "min": 0.0,
   "mode": "comAdvanced",
   "sidetext": "\u00b0C",
@@ -3511,6 +3513,8 @@
  "nozzle_temperature": {
   "full_label": "Nozzle temperature",
   "label": "Other layers",
+  "max": 360.0,
+  "min": 165.0,
   "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature for layers after the initial one",
   "type": "coInts"
@@ -3518,12 +3522,15 @@
  "nozzle_temperature_initial_layer": {
   "full_label": "Initial layer nozzle temperature",
   "label": "Initial layer",
+  "max": 360.0,
+  "min": 165.0,
   "sidetext": "\u00b0C",
   "tooltip": "Nozzle temperature to print initial layer when using this filament",
   "type": "coInts"
  },
  "nozzle_temperature_range_high": {
   "label": "Max",
+  "max": 360.0,
   "min": 0.0,
   "readonly": true,
   "sidetext": "\u00b0C",
@@ -3532,6 +3539,7 @@
  },
  "nozzle_temperature_range_low": {
   "label": "Min",
+  "max": 360.0,
   "min": 0.0,
   "readonly": true,
   "sidetext": "\u00b0C",
@@ -5313,6 +5321,8 @@
  },
  "standby_temperature_delta": {
   "label": "Temperature variation",
+  "max": 360.0,
+  "min": -360.0,
   "mode": "comDevelop",
   "sidetext": "\u2206\u00b0C",
   "tooltip": "Temperature difference to be applied when an extruder is not active. ",

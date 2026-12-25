@@ -2,7 +2,7 @@
 option is declared with `def = this->add("key", coType)` followed by its limits and choices). Writes schema.json:
 key -> {type, min, max, enum, mode}. The sweeps in cases.py derive their values from it, so "every setting" means
 every option in this list, and the list itself is reviewable. It stops when a choice (coEnum) comes out without its
-list, or a text is broken."""
+list, a limit isn't a number or a constant it knows, or a text is broken."""
 import json
 import re
 import sys
@@ -35,9 +35,30 @@ def choices(body: str, name: str, known: dict) -> list:
     return [literal(t) for t in re.findall(rf'def->{name}\.(?:push_back|emplace_back)\(\s*(?:_?L\(\s*)?({TEXTS})', body)]
 
 
+NUMBER = r"[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?|[0-9]+\."
+
+
+def constants(src: str) -> dict:
+    """The numbers upstream names, "const int max_temp = 360;". One with two values isn't known."""
+    found = {}
+    for name, value in re.findall(rf"\bconst(?:expr)?\s+(?:int|float|double)\s+(\w+)\s*=\s*(-?(?:{NUMBER}))f?\s*;", src):
+        found.setdefault(name, set()).add(float(value))
+    return {name: values.pop() for name, values in found.items() if len(values) == 1}
+
+
+def limit(key: str, name: str, value: str, known: dict) -> float:
+    """What "def->min = ...;" says. The app and the sweeps go by it, so one that can't be read stops here."""
+    m = re.fullmatch(rf"([-+]?)\s*(?:({NUMBER})[fF]?|(\w+))", value)
+    if not m or m[3] and m[3] not in known:
+        raise SystemExit(f"{key}: {name} is {value!r}, which schema.py doesn't read")
+    number = float(m[2]) if m[2] else known[m[3]]
+    return -number if m[1] == "-" else number
+
+
 def parse(src: str) -> dict:
     out = {}
     known = {}  # of options kept in a variable, "auto def_top_fill_pattern = def = this->add(...)": their choices
+    named = constants(src)
     marks = list(ADD.finditer(src))
     for i, m in enumerate(marks):
         body = src[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(src)]
@@ -47,9 +68,9 @@ def parse(src: str) -> dict:
         key, typ = m.group(1), m.group(2)
         e = {"type": typ}
         for name in ("min", "max"):
-            mm = re.search(rf"def->{name}\s*=\s*([-0-9.eE+]+)\s*;", body)
+            mm = re.search(rf"def->{name}\s*=\s*([^;]+?)\s*;", body)
             if mm:
-                e[name] = float(mm.group(1))
+                e[name] = limit(key, name, mm[1], named)
         lists = {name: choices(body, name, known) for name in ("enum_values", "enum_labels")}
         if variable := re.search(r"(\w+)\s*=\s*$", src[:m.start()][-200:]):
             known[variable[1]] = lists

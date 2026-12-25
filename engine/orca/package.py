@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'equivalence'))
 from pandy_equiv.schema import check, parse
-from pandy_equiv.layout import build
+from pandy_equiv.layout import ORCA_NOT_SHOWN, ORCA_UNKNOWN, tabs
 
 subprocess.run([sys.executable, str(ROOT / 'engine/orca/checkout.py')], check=True)
 subprocess.run([sys.executable, str(ROOT / 'engine/orca/reference.py')], check=True)
@@ -52,8 +52,8 @@ for group in ('machine_model_list', 'machine_list', 'process_list', 'filament_li
 schema = parse((source / 'src/libslic3r/PrintConfig.cpp').read_text(encoding='utf-8'))
 check(schema)
 (metadata / 'schema.json').write_text(json.dumps(schema, sort_keys=True, indent=1))
-tab = (source / 'src/slic3r/GUI/Tab.cpp').read_text()
-(metadata / 'layout.json').write_text(json.dumps({'process': build(tab, 'TabPrint'), 'filament': build(tab, 'TabFilament')}, indent=1))
+tab = (source / 'src/slic3r/GUI/Tab.cpp').read_text(encoding='utf-8')
+(metadata / 'layout.json').write_text(json.dumps(tabs(tab, schema, not_shown=ORCA_NOT_SHOWN, unknown=ORCA_UNKNOWN), indent=1))
 shutil.copy2(source / 'LICENSE.txt', metadata / 'LICENSE-OrcaSlicer.txt')
 shutil.copy2(ROOT / 'build/orca/headers/NOTICE-wxInspector.md', metadata / 'NOTICE-wxInspector.md')
 shutil.copy2(ROOT / 'build/orca/aarch64/deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/licence.txt', metadata / 'LICENSE-wxWidgets.txt')

@@ -60,6 +60,11 @@ them doesn't count, so nobody can ask until the answer suits them.
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
 
+What decides a comparison is in `comparing.py`, and a phone test in `on_phone.py` as well. Their records carry a hash of that
+code without comments, docstrings and layout, and the gate refuses one that the commit's own version wouldn't have made. So a
+change to what `comparing.py` does costs hours, in the next pull request that needs a comparison; `evidence.py`, which does the
+rest, can change freely. Decide nothing about an engine there.
+
 ## Releasing
 
 1. Merge a pull request that only raises `versionCode` and `versionName`. It needs no new tests.
@@ -102,7 +107,8 @@ would rather stop a harmless command than follow the shell in detail; what enfor
 - Of two pull requests with the same commit neither passes. If one of them moves on by a push, run the workflow by hand for the other.
 - An app-only change repeats no comparison with the official build. Its engines are built from the same files as the compared
   ones and tested on the phone, but not shown to be the same bytes.
-- A change to `evidence.py` doesn't repeat the comparisons made with its older version. Its reviews have to notice if it should.
+- A record's hash shows which version of the tools made it, not that the tools weren't bypassed. `gate.py` isn't part of it: what
+  the two files use of it is listed in `test_tools.py`.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
 - The phone test builds the engines and shows which files ran, but a build reuses what its tools consider unchanged, and
   the release's own app code isn't compared with a rebuild.

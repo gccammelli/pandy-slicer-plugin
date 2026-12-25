@@ -15,7 +15,7 @@ import gate
 HEAD, OLD = "a" * 40, "b" * 40
 VERSIONS = {"bambu": "02.09.02.65", "orca": "2.5.4"}
 NEED = {"reviews": True, "phone": ["bambu", "orca"], "parity": ["bambu", "orca"], "removed": [], "known": {"bambu": {}, "orca": {}},
-        "catalog": {"bambu": "cb", "orca": "co"}}
+        "catalog": {"bambu": "cb", "orca": "co"}, "made_by": {"phone": "mp", "parity": "mc"}}
 ENGINES = {"bambu": "bi", "orca": "oi"}
 PR = {"head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}, "user": {"login": gate.MAINTAINER},
       "labels": [], "draft": False}
@@ -29,11 +29,11 @@ def phone(engine):
     runs = [{"check": c, "case": n, "passed": True, "md5_verified": True, "safety_problems": [], "identical": True}
             for c, n in gate.PHONE_CHECKS[engine]]
     return {"kind": "phone", "commit": HEAD, "app": "app", "engine": engine, "engine_version": VERSIONS[engine], "apk_files": dict.fromkeys(gate.LIBRARIES.values(), "1"),
-            "catalog_sha256": NEED["catalog"][engine], "runs": runs}
+            "catalog_sha256": NEED["catalog"][engine], "runs": runs, "made_by": "mp"}
 
 
 def parity(engine):
-    return {"kind": "parity", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
+    return {"kind": "parity", "made_by": "mc", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
             "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm_runs": 5, "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
             "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
 
@@ -112,6 +112,17 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge(need={**NEED, "catalog": {}}))
         self.assertTrue(judge([{**r, "app": "other"} if r["kind"] == "phone" else r for r in GOOD]))
         self.assertTrue(judge([{**r, "engine_inputs": "other"} if r["kind"] == "parity" else r for r in GOOD]))
+
+    def test_a_record_made_by_other_code_is_refused(self):
+        for make in (phone, parity):
+            for engine in gate.ENGINES:
+                for by in ("older", None):
+                    with self.subTest(make.__name__, engine=engine, by=by):
+                        (problem,) = judge([*GOOD, {**make(engine), "made_by": by}])
+                        self.assertIn(f"{make.__name__} record of {engine} was made by another version", problem)
+        self.assertEqual([], judge([{**phone("orca"), "made_by": "older"}, *GOOD]), "done again since")
+        self.assertTrue(judge(need={**NEED, "made_by": {"phone": None, "parity": "mc"}}), "a commit without the files")
+        self.assertTrue(judge([{**r, "made_by": None} for r in GOOD], {**NEED, "made_by": {"phone": None, "parity": None}}))
 
     def test_differences_need_a_listed_reason(self):
         found = [*GOOD, {**parity("bambu"), "cases": {**parity("bambu")["cases"], "vase": "differs"}}]
@@ -248,7 +259,7 @@ class RequirementsTest(unittest.TestCase):
         files = [p for p in gate.git("-C", str(repo), "ls-files", "equivalence").decode().split() if gate.in_app(p) and not p.startswith("equivalence/tests/")]
         beside = {Path(p).stem for p in files if "bambu" not in gate.compared(p)}
         self.assertEqual({"distribution", "fuzzy_stats", "geometry", "heap_probe", "matrix", "yellow_diagnostics"}, beside, "studies that no record uses")
-        used = [p for p in files if p.endswith(".py") and Path(p).stem not in beside] + ["tools/gate/evidence.py", "engine/orca/smoke.py", "engine/orca/phone-smoke.py"]
+        used = [p for p in files if p.endswith(".py") and Path(p).stem not in beside] + ["tools/gate/comparing.py", "engine/orca/smoke.py", "engine/orca/phone-smoke.py"]
         for path in used:
             self.assertIsNone(re.search(rf"import .*\b({'|'.join(beside)})\b|\bfrom ({'|'.join(beside)}) ", (repo / path).read_text()), path)
         for c in ("fixed_random", "trace_random"):  # they decide a case with seeds

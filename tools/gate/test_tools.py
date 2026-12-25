@@ -1,4 +1,5 @@
 """The scripts around the gate: what counts as a review, as a comparison, as the tested APK, and what the guard stops."""
+import ast
 import base64
 import contextlib
 import hashlib
@@ -17,9 +18,11 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import comparing
 import confined
 import evidence
 import gate
+import on_phone
 import release
 
 
@@ -49,7 +52,7 @@ class ReviewTest(unittest.TestCase):
     def test_nothing_is_built_before_the_checkout_is_approved(self):
         for command in (evidence.catalog, evidence.phone, evidence.parity, evidence.review):
             with self.subTest(command.__name__), mock.patch.object(evidence, "checkout_of", side_effect=SystemExit), \
-                    mock.patch.object(evidence, "run") as ran, self.assertRaises(SystemExit):
+                    mock.patch.object(subprocess, "run") as ran, self.assertRaises(SystemExit):
                 command(mock.Mock())
             ran.assert_not_called()
 
@@ -266,10 +269,10 @@ class PhoneTest(unittest.TestCase):
 
             with self.subTest(swapped=swapped), tempfile.TemporaryDirectory() as tmp:
                 Path(tmp, "test.apk").write_bytes(b"apk")
-                with mock.patch.multiple(evidence, ROOT=Path(tmp), TEST_APK=Path(tmp, "test.apk"), checkout_of=lambda _: {}, build_test_app=lambda: None, must=lambda *_: None, run=smoke,
-                                         new_record=lambda kind, _: {"kind": kind, "commit": "a"}, folder=lambda *_: Path(tmp), post=lambda _, record, *__: posted.append(record["engine"])), \
+                with mock.patch.multiple(on_phone, ROOT=Path(tmp), TEST_APK=Path(tmp, "test.apk"), build_test_app=lambda: None, must=lambda *_: None, run=smoke), \
+                        mock.patch.multiple(evidence, checkout_of=lambda _: {}, new_record=lambda kind, _: {"kind": kind, "commit": "a"}, folder=lambda *_: Path(tmp), post=lambda _, record, *__: posted.append(record["engine"])), \
                         mock.patch.multiple(gate, apk_files=lambda _: {}, apk_catalog=lambda _: {"bambu": [], "orca": []}, catalog=lambda _: {}, engine_versions=lambda _: {"bambu": "1", "orca": "2"}), \
-                        mock.patch.object(evidence.subprocess, "run", side_effect=adb), self.assertRaises(SystemExit):
+                        mock.patch.object(on_phone.subprocess, "run", side_effect=adb), self.assertRaises(SystemExit):
                     evidence.phone(mock.Mock(number=1, serial="x"))
                 self.assertEqual(posts, len(posted))
 
@@ -323,6 +326,7 @@ class PathTest(unittest.TestCase):
         with mock.patch.object(gate, "app_digest", side_effect=lambda head: f"app of {head}"), mock.patch.object(evidence, "clean_head", side_effect=["a", "b", "b"]), mock.patch.object(subprocess, "run") as sent:
             record = evidence.new_record("phone", {"head": {"sha": "a"}})
             self.assertEqual(("a", "app of a"), (record["commit"], record["app"]))
+            self.assertRegex(record["made_by"], "^[0-9a-f]{64}$")
             with self.assertRaises(SystemExit):
                 evidence.post(1, record, "switched meanwhile")
             sent.assert_not_called()
@@ -347,7 +351,7 @@ class BuildTest(unittest.TestCase):
         def source(head, listed, changes=""):
             said = {"ls-remote": listed, "rev-parse": head, "status": changes}
             with mock.patch.multiple(gate, engine_versions=lambda _: {"bambu": "1.2"}, git=lambda *a: said[a[2] if a[0] == "-C" else a[0]].encode()):
-                evidence.upstream("bambu")
+                comparing.upstream("bambu")
 
         source("c1", f"c1\t{tag}")
         source("c1", f"t1\t{tag}\nc1\t{tag}^{{}}")
@@ -362,9 +366,9 @@ class BuildTest(unittest.TestCase):
 
             def built(inputs, version="1"):
                 (out / "build.ninja").touch()
-                with mock.patch.multiple(evidence, ROOT=Path(tmp), must=lambda *c: ran.append((*c, (out / "build.ninja").exists()))), \
+                with mock.patch.multiple(comparing, ROOT=Path(tmp), must=lambda *c: ran.append((*c, (out / "build.ninja").exists()))), \
                         mock.patch.multiple(gate, engine_digest=lambda *_: inputs, engine_versions=lambda _: {"orca": version}):
-                    evidence.build("orca", "x86_64")
+                    comparing.build("orca", "x86_64")
                 return ran[-1]
 
             script = "engine/orca/build-engine.sh"
@@ -376,9 +380,9 @@ class BuildTest(unittest.TestCase):
             stamp = Path(tmp) / "build/orca/x86_64/engine/gate-inputs"
             stamp.parent.mkdir(parents=True)
             stamp.write_text("old")
-            with mock.patch.multiple(evidence, ROOT=Path(tmp), must=mock.Mock(side_effect=SystemExit)), mock.patch.object(gate, "engine_digest", return_value="new"), \
+            with mock.patch.multiple(comparing, ROOT=Path(tmp), must=mock.Mock(side_effect=SystemExit)), mock.patch.object(gate, "engine_digest", return_value="new"), \
                     self.assertRaises(SystemExit):
-                evidence.build("orca", "x86_64")
+                comparing.build("orca", "x86_64")
             self.assertFalse(stamp.exists())
 
 
@@ -388,13 +392,13 @@ class ParityTest(unittest.TestCase):
         return {"status": status, "reference": {"sliced": True, "profile_errors": []}, "candidate": side, "compare": {"x": 1}, **more}
 
     def test_rows(self):
-        self.assertEqual("same", evidence.row_result(self.row("pass-matches-reference-variant")))
-        self.assertEqual("differs", evidence.row_result(self.row("pass-matches-reference-variant"), exact=True))
-        self.assertEqual("differs", evidence.row_result(self.row()))
+        self.assertEqual("same", comparing.row_result(self.row("pass-matches-reference-variant")))
+        self.assertEqual("differs", comparing.row_result(self.row("pass-matches-reference-variant"), exact=True))
+        self.assertEqual("differs", comparing.row_result(self.row()))
         for bad in (self.row(sliced=False), self.row("pass-both-refused", sliced=False), self.row(errors=["x"]), self.row(settings_diff={"a": 1}), {**self.row(), "compare": None}):
-            self.assertEqual("failed", evidence.row_result(bad))
+            self.assertEqual("failed", comparing.row_result(bad))
 
-    def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass"):
+    def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass", made_by="m"):
         """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
         calls = []
 
@@ -406,14 +410,14 @@ class ParityTest(unittest.TestCase):
             out = self.root / "build/equiv" / name
             out.mkdir(parents=True)
             on_arm = command[command.index("--candidate") + 1] == "aarch64"
-            rows = [{**self.row(arm if on_arm else "pass" if suite == evidence.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
+            rows = [{**self.row(arm if on_arm else "pass" if suite == comparing.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
             (out / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
             (out / "run.json").write_text('{"reference": {"image_id": "x"}}')
-            if suite != evidence.STABLE:
+            if suite != comparing.STABLE:
                 calls.append(suite)
 
-        with mock.patch.multiple(evidence, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
-            return (*evidence.bambu_parity(inputs, "b"), calls)
+        with mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
+            return (*comparing.bambu_parity(inputs, "b", made_by), calls)
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -426,7 +430,7 @@ class ParityTest(unittest.TestCase):
         self.assertEqual({"a": "same", "b": "same"}, extra["arm"])
         self.assertEqual("differs", self.comparisons({"a": lambda n: True}, "arm rounds differently", arm="FAIL")[2]["arm"]["a"])
         self.assertEqual(5, extra["arm_runs"])
-        self.assertEqual({"a": "same", "b": "differs"}, evidence.every_time([{"cases": {"a": "same", "b": "same"}}, {"cases": {"a": "same", "b": "differs"}}]))
+        self.assertEqual({"a": "same", "b": "differs"}, comparing.every_time([{"cases": {"a": "same", "b": "same"}}, {"cases": {"a": "same", "b": "differs"}}]))
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):
@@ -436,6 +440,7 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(50, extra["counts"]["b"]["differs"])
         self.assertEqual([], self.comparisons(never)[3], "the same engine can't be tried again")
         self.assertEqual(50, len(self.comparisons(never, "another engine")[3]))
+        self.assertEqual(50, len(self.comparisons(never, made_by="other rules")[3]), "runs judged by older code don't count")
 
     def test_unsafe_gcode_is_no_mere_difference(self):
         self.assertEqual("failed", self.comparisons({"a": lambda n: n > 0}, unsafe=["a"])[0]["a"])
@@ -447,9 +452,9 @@ class ParityTest(unittest.TestCase):
             folder.mkdir(parents=True)
             with zipfile.ZipFile(folder / "out.gcode.3mf", "w") as z:
                 z.writestr("Metadata/plate_1.gcode", f"G28\n; CHANGE_LAYER\nM104 S{heat}\n")
-        with mock.patch.object(evidence, "ROOT", self.root), mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
-            self.assertFalse(evidence.unsafe(self.root / "ok", row, image), "levelling is missing in both")
-            self.assertTrue(evidence.unsafe(self.root / "hot", row, image))
+        with mock.patch.object(comparing, "ROOT", self.root), mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
+            self.assertFalse(comparing.unsafe(self.root / "ok", row, image), "levelling is missing in both")
+            self.assertTrue(comparing.unsafe(self.root / "hot", row, image))
             # A case with seeds: official run k is seed k's, and any of them can be the unsafe one.
             for k, folder in enumerate(("", "seed2", "seed3")):
                 if k:
@@ -457,14 +462,14 @@ class ParityTest(unittest.TestCase):
                     shutil.copytree(self.root / "ok/candidate/a", self.root / f"copy{k}")
                     shutil.move(self.root / f"copy{k}", self.root / "ok/candidate/a" / folder)
             row["seeds"] = [1, 2, 3]
-            self.assertFalse(evidence.unsafe(self.root / "ok", row, image))
+            self.assertFalse(comparing.unsafe(self.root / "ok", row, image))
             shutil.copy2(self.root / "hot/candidate/a/out.gcode.3mf", self.root / "ok/candidate/a/seed3/out.gcode.3mf")
-            self.assertTrue(evidence.unsafe(self.root / "ok", row, image), "only the last seed's is too hot")
+            self.assertTrue(comparing.unsafe(self.root / "ok", row, image), "only the last seed's is too hot")
 
     def test_no_gcode_has_no_version(self):
         broken = self.root / "broken.3mf"
         broken.write_text("x")
-        self.assertEqual(["unknown"] * 2, [evidence.generator(self.root / "missing.3mf"), evidence.generator(broken)])
+        self.assertEqual(["unknown"] * 2, [comparing.generator(self.root / "missing.3mf"), comparing.generator(broken)])
 
     def test_the_engine_is_compared_as_the_app_ships_it(self):
         strip = self.root / "ndk/{}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
@@ -474,10 +479,87 @@ class ParityTest(unittest.TestCase):
             tool.write_text(f'#!/bin/sh\necho {version} > "$3"\n')
             tool.chmod(0o755)
         with mock.patch.dict("os.environ", ANDROID_HOME=str(self.root)):
-            self.assertEqual(hashlib.sha256(b"27.0.1\n").hexdigest(), evidence.shipped(self.root / "engine"))
+            self.assertEqual(hashlib.sha256(b"27.0.1\n").hexdigest(), comparing.shipped(self.root / "engine"))
 
     def test_one_failure_outweighs_every_match(self):
-        self.assertEqual("failed", evidence.result_of({"same": 9, "differs": 0, "failed": 1}))
+        self.assertEqual("failed", comparing.result_of({"same": 9, "differs": 0, "failed": 1}))
+
+
+class MakerTest(unittest.TestCase):
+    """What decides a result stays in the files whose hash the records carry."""
+    SAMPLE = '''"""About it."""
+import os  # a comment
+
+
+def f(a, b=2):
+    """What it does."""
+    text = f"{a!r:>{b}} {{b}} {f'{b}' + 'é'}" f"""x {a}
+  # no comment
+"""
+    if a:
+        return [text, r"\\d", b"x", os.sep]
+'''
+
+    def test_the_hash_is_the_same_in_every_python(self):
+        """x1, the tests here and the gate on GitHub run different versions of it."""
+        self.assertEqual(["import", "os", "NEWLINE", "def", "f", "(", "a", ",", "b", "=", "2", ")", ":", "NEWLINE", "INDENT"], gate.words(self.SAMPLE)[:15])
+        self.assertEqual("3f52cd36285203103c49680e98679d1e8f8d705efab6fa8b519a27bb0b23623f", gate.maker("parity", lambda _: self.SAMPLE))
+
+    def test_only_what_the_code_does_counts(self):
+        same = (("  # a comment", "  # another"), ('"""About it."""', '"""About\nsomething else."""'), ('    """What it does."""\n', ""), ("\n\n\ndef", "\n# more\n\ndef"), ("(a, b=2)", "(a,\n      b = 2)"))
+        other = (("b=2", "b=3"), ("# no comment", "# one"), ("{b}} {{b}}", "{b}}  {{b}}"), ("        return", "    return"), ("'é'", "'e'"), ("{a!r", "{a!s"), ('b"x"', 'b"y"'), ("if a:", "if not a:"))
+        for changes, check in ((same, self.assertEqual), (other, self.assertNotEqual)):
+            for old, new in changes:
+                with self.subTest(old, new=new):
+                    self.assertIn(old, self.SAMPLE)
+                    check(gate.words(self.SAMPLE), gate.words(self.SAMPLE.replace(old, new)))
+
+    def test_nothing_that_decides_is_elsewhere(self):
+        """Neither file may use another one of this folder than those that count, and of gate.py only what the gate itself
+        looks up again, or numbers it checks. To add a name here is to say that it decides nothing."""
+        allowed = {"parity": {"BAMBU_REF_RUNS", "BAMBU_RUNS", "STABLE_RUNS", "engine_digest", "engine_versions", "git"},
+                   "phone": {"BAMBU_REF_RUNS", "BAMBU_RUNS", "STABLE_RUNS", "engine_digest", "engine_versions", "git", "ENGINES", "PHONE_CHECKS", "apk_catalog", "apk_files", "catalog_digest"}}
+        here = {p.stem for p in HERE.glob("*.py")}
+        for kind, paths in gate.MAKERS.items():
+            used, imported = set(), set()
+            for path in paths:
+                tree = ast.parse((HERE.parents[1] / path).read_text())
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        self.assertFalse([a.name for a in node.names if a.asname], "under its own name, so that this test sees it")
+                        imported |= {a.name for a in node.names}
+                    elif isinstance(node, ast.ImportFrom):
+                        imported.add(node.module)
+                        self.assertNotEqual("gate", node.module)
+                    elif isinstance(node, ast.Name) and node.id in ("importlib", "__import__", "exec", "eval"):
+                        self.fail(f"{path} uses {node.id}")
+                    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "gate":
+                        used.add(node.attr)
+            with self.subTest(kind):
+                self.assertEqual({"gate"}, (imported & here) - {Path(p).stem for p in paths})
+                self.assertEqual(allowed[kind], used)
+                self.assertNotIn("evidence.py", [Path(p).name for p in paths])
+
+    def test_evidence_decides_nothing(self):
+        """It runs no engine, build or phone itself: subprocess and run() are for git, GitHub and the reviewers."""
+        tree = ast.parse((HERE / "evidence.py").read_text())
+        for f in tree.body:
+            if isinstance(f, ast.FunctionDef) and f.name in ("phone", "parity", "catalog"):
+                calls = {ast.unparse(c.func) for c in ast.walk(f) if isinstance(c, ast.Call)}
+                self.assertFalse([c for c in calls if c.split(".")[0] in ("subprocess", "run", "must")], f.name)
+
+
+class RecordTest(unittest.TestCase):
+    def test_a_comparison_is_posted_as_it_was_found(self):
+        found = {"engine_version": "1", "cases": {"a": "same"}}
+        posted, asked = [], []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, checkout_of=lambda _: {"head": {"sha": "c"}}, clean_head=lambda: "c", STATE=Path(tmp), post=lambda _, record, *__: posted.append(record)), \
+                mock.patch.multiple(gate, app_digest=lambda _: "app", engine_versions=lambda _: {"orca": "1"}, known_differences=lambda *_: {}), \
+                mock.patch.object(comparing, "results", side_effect=lambda *a: asked.append(a) or found), self.assertRaises(SystemExit):
+            evidence.parity(mock.Mock(number=1, engine="orca"))
+        made_by = gate.maker("parity", lambda path: (HERE.parents[1] / path).read_text())
+        self.assertEqual([{"kind": "parity", "commit": "c", "app": "app", "engine": "orca", "made_by": made_by, **found}], posted)
+        self.assertEqual([("orca", "c", made_by)], asked)
 
 
 class ApkTest(unittest.TestCase):

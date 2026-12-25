@@ -46,8 +46,10 @@ class Slice:
         self.layers = []                       # of each: its height and thickness, as the slicer notes them
         self.commands, self.heights = [], []   # everything but moves and FOLLOWS, in order; the heights the nozzle goes to
         self.pieces = defaultdict(Counter)     # (layer, feature) -> printed lines and arcs, with their filament
+        self.printed_at = defaultdict(set)     # (layer, feature) -> the heights its lines are printed at
         self.total = 0.0                       # filament, what is pulled back taken off
         x = y = 0.0
+        z = next((float(w["Z"]) for l in reversed(lines[:first]) if l.startswith(MOVES) and "Z" in (w := dict(WORD.findall(l.split(";")[0][2:])))), None)
         feature = None
         for line in lines[first:last]:
             if line.startswith(";"):
@@ -68,10 +70,12 @@ class Slice:
             to = float(words.get("X", x)), float(words.get("Y", y))
             e = float(words.get("E", 0))
             if "Z" in words:
-                self.heights[-1].add(float(words["Z"]))
+                z = float(words["Z"])
+                self.heights[-1].add(z)
             self.total += e
             if e > 0 and to != (x, y):
                 centre = (round(x + float(words.get("I", 0)), 3), round(y + float(words.get("J", 0)), 3)) if op in ("G2", "G3") else None
+                self.printed_at[len(self.layers), "walls" if feature in WALLS else feature].add(z)
                 self.pieces[len(self.layers), feature][(*sorted(((x, y), to)), centre, e)] += 1
             x, y = to
 
@@ -244,6 +248,9 @@ def differences(official: Slice, smooth: Slice, ours: Slice) -> list:
         return [*out, "layers"]
     out += [f"commands of layer {n}" for n, (a, b) in enumerate(zip(official.commands, ours.commands), 1) if a != b]
     out += [f"heights of layer {n}" for n, (a, b) in enumerate(zip(official.heights, ours.heights), 1) if a != b]
+    # A line can't be printed at the height of a lift. Every feature of a layer has its own heights, the walls theirs together.
+    out += [f"height of layer {n}'s {f}" for n, f in sorted(official.printed_at.keys() | ours.printed_at.keys(), key=str)
+            if official.printed_at.get((n, f)) != ours.printed_at.get((n, f))]
     limits = Limits(official.settings)
     for layer, feature in sorted(official.pieces.keys() | ours.pieces.keys(), key=str):
         if feature in WALLS:

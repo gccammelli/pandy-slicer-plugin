@@ -54,7 +54,7 @@ def plate(seed=None, thickness=0.3):
     dice = random.Random(seed)
     parts = [("start", ["M73 P0 R10", "M104 S220", "G28", "G29"])]
     for n in range(1, LAYERS + 1):
-        parts.append((f"layer {n}", ["; CHANGE_LAYER", f"; Z_HEIGHT: {n * 0.2:.1f}", "; LAYER_HEIGHT: 0.2", f"G1 Z{n * 0.2:.1f} F600", "M991 S0", "M73 P5 R9"]))
+        parts.append((f"layer {n}", ["; CHANGE_LAYER", f"; Z_HEIGHT: {n * 0.2:.1f}", "; LAYER_HEIGHT: 0.2", f"G1 Z{n * 0.2 + 0.4:.1f} F60000", f"G1 Z{n * 0.2:.1f} F600", "M991 S0", "M73 P5 R9"]))
         for name, radius in (("outside", 20), ("hole", 11)):
             points = ring(radius)
             points = moved(points, dice, thickness) if seed is not None and n > 1 else points
@@ -130,6 +130,14 @@ class VariationTest(unittest.TestCase):
         self.assertIn("Inner wall of layer 3", self.changed("inner 3", aside(0.05)))
         self.assertEqual([], self.changed("inner 3", aside(0.001)), "the rounding of G-code")
 
+    def test_a_line_printed_at_the_height_of_a_lift(self):
+        def lifted(lines):
+            at = max(i for i, l in enumerate(lines) if " E" in l)  # its last line: up before it, down again after it
+            return [*lines[:at], "G1 Z1 F60000", lines[at], "G1 Z0.6 F60000", *lines[at + 1:]]
+        for part, feature in (("infill 3", "Sparse infill"), ("outside 3", "walls"), ("inner 3", "Inner wall")):
+            self.assertEqual([f"height of layer 3's {feature}"], self.changed(part, lifted))
+        self.assertEqual([], self.changed("infill 3", lambda l: [*l, "G1 Z1 F60000", "G1 X10 Y10", "G1 Z0.6 F60000"]), "a lift without printing")
+
     def test_fuzzy_skin_off_or_thicker(self):
         wrong = "a wall is fuzzy and shouldn't be, or the other way round"
         self.assertIn(f"walls of layer 2: {wrong}", self.found(plate()))
@@ -144,7 +152,7 @@ class VariationTest(unittest.TestCase):
         self.assertIn("commands of layer 3", self.changed("layer 3", lambda l: [*l, "M104 S230"]))
         self.assertIn("commands of layer 3", self.changed("infill 3", lambda l: [*l, "T1"]))
         self.assertIn("layers", self.changed("layer 3", lambda l: [x.replace("LAYER_HEIGHT: 0.2", "LAYER_HEIGHT: 0.3") for x in l]))
-        self.assertIn("heights of layer 3", self.changed("layer 3", lambda l: [x.replace("Z0.6", "Z0.7") for x in l]))
+        self.assertIn("heights of layer 3", self.changed("layer 3", lambda l: [x.replace("G1 Z0.6", "G1 Z0.7") for x in l]))
         self.assertIn("Sparse infill of layer 3", self.changed("infill 3", lambda l: l[:-1]))
         self.assertIn("Ironing of layer 3", self.changed("infill 3", lambda l: [*l, "; FEATURE: Ironing", *printed([(120, 120), (121, 120)])]))
         self.assertIn("settings", self.found(plate(50), sparse_infill_density="16%"))
@@ -154,7 +162,7 @@ class VariationTest(unittest.TestCase):
         def told_apart(seed, infill, lift):
             parts = dict(plate(seed))
             parts["infill 3"] = parts["infill 3"] if infill else parts["infill 3"][:-1]
-            parts["layer 3"] = [*parts["layer 3"], *([] if lift else ["G1 Z0.8"])]
+            parts["layer 3"] = [*parts["layer 3"], *([] if lift else ["G1 Z0.8", "G1 Z0.6"])]
             return self.slice(list(parts.items()))
         officials = [told_apart(1, True, False), told_apart(2, False, True)]
         self.assertEqual([], variation.fuzzy_walls(officials, self.smooth, told_apart(3, True, False)))

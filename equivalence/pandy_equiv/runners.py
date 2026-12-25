@@ -1,15 +1,19 @@
 """Ways to run Bambu Studio's command-line slicer on a case. Every runner gets the same input files and the same
 arguments, in a fresh empty working directory with a fresh empty home (so no saved presets or app config can leak
 in), LC_ALL=C (what the official AppImage's AppRun sets) and no network."""
+import hashlib
 import os
 import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from functools import lru_cache
 from dataclasses import dataclass
 from pathlib import Path
+
+from . import cases
 
 REPO = Path(__file__).resolve().parents[2]
 REFERENCE_IMAGE = "pandy-studio-reference:02.09.02.65"
@@ -47,13 +51,44 @@ def pin():
     return ["--cpuset-cpus", str(getattr(_cpu, "n", 0))]
 
 
+# A case with "seeds" uses random numbers, on purpose. Both sides then get the same ones (random/*.c), a run per seed. The
+# phone's engine gets its number another way than the PC builds: it is linked statically, so no library can be loaded into it.
+RANDOM = Path(__file__).resolve().parents[1] / "random"
+RANDOM_TRACE = "random.txt"  # in a run's output: a line for each time the fixed numbers were used
+_random_lock = threading.Lock()
+
+
+def random_tools() -> Path:
+    """The folder with random/*.c compiled: a library for programs that load theirs, and a wrapper for the static ones."""
+    folder = REPO / "build" / "equiv" / f"random-{cases.random_identity()[:16]}"
+    with _random_lock:
+        if not (folder / "complete").exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            compile_all = ("set -e; gcc-13 -O2 -Wall -shared -fPIC -o /out/fixed_random.so fixed_random.c; "
+                           "gcc-13 -O2 -static -o /out/trace_random.x86_64 trace_random.c; "
+                           "aarch64-linux-gnu-gcc-13 -O2 -static -o /out/trace_random.aarch64 trace_random.c; chmod 755 /out/*; touch /out/complete")
+            p = subprocess.run([*SUDO, "docker", "run", "--rm", "--network", "none", "-u", f"{os.getuid()}:{os.getgid()}", "-v", f"{RANDOM}:/src:ro",
+                                "-v", f"{folder}:/out", "-w", "/src", BUILD_IMAGE, "bash", "-c", compile_all], capture_output=True, text=True)
+            if p.returncode:
+                raise RuntimeError(f"Cannot build the fixed random numbers: {p.stderr[-500:]}")
+    return folder
+
+
+def seeded(seed, *extra) -> list:
+    """Docker's arguments that give a run the numbers of [seed]."""
+    return ["-v", f"{random_tools()}:/random:ro", "-e", f"PANDY_SEED={seed}", "-e", f"PANDY_SEED_TRACE=/work/out/{RANDOM_TRACE}", *extra] if seed is not None else []
+
+
+PRELOAD = ("-e", "LD_PRELOAD=/random/fixed_random.so")
+
+
 class Runner:
     name = "?"
 
     def describe(self) -> dict:
         return {"runner": self.name}
 
-    def run(self, inputs: Path, args: list, out_dir: Path, timeout: int = 1800) -> Run:
+    def run(self, inputs: Path, args: list, out_dir: Path, timeout: int = 1800, seed=None) -> Run:
         raise NotImplementedError
 
 
@@ -92,11 +127,11 @@ class Reference(Runner):
         return {"runner": self.name, "image": REFERENCE_IMAGE, "image_id": image,
                 "binary": "/opt/bambu-studio/bin/bambu-studio (via AppRun)"}
 
-    def run(self, inputs, args, out_dir, timeout=1800):
+    def run(self, inputs, args, out_dir, timeout=1800, seed=None):
         work = _prepare(inputs, out_dir)
         t0 = time.time()
         p = subprocess.run([*SUDO, "docker", "run", "--rm", "--network", "none", *pin(), "-v", f"{work}:/work", "-w", "/work",
-                            "-e", "HOME=/work/home", "-e", "LC_ALL=C", "--entrypoint", "/opt/bambu-studio/AppRun",
+                            "-e", "HOME=/work/home", "-e", "LC_ALL=C", *seeded(seed, *PRELOAD), "--entrypoint", "/opt/bambu-studio/AppRun",
                             REFERENCE_IMAGE, *args, "--outputdir", "/work/out"],
                            capture_output=True, text=True, timeout=timeout)
         return _finish(work, out_dir, p, t0)
@@ -113,18 +148,18 @@ class Engine(Runner):
     def describe(self):
         return {"runner": self.name, "package": str(self.package), **package_identity(self.package)}
 
-    def run(self, inputs, args, out_dir, timeout=3600):
+    def run(self, inputs, args, out_dir, timeout=3600, seed=None):
         if self.arch == 'aarch64' and not Path(host_qemu()).is_file():
             raise RuntimeError(f'QEMU is unavailable at {host_qemu()}; set PANDY_QEMU or use a real device runner')
         work = _prepare(inputs, out_dir)
         t0 = time.time()
         exe = ["/pkg/bin/pandy-engine"]
         if self.arch == "aarch64":
-            exe = [QEMU, *exe]
+            exe = [*(["/random/trace_random.x86_64"] if seed is not None else []), QEMU, *exe]
         p = subprocess.run([*SUDO, "docker", "run", "--rm", "--network", "none", *pin(), "-u", "10001:10001",
                             "-v", f"{work}:/work", "-v", f"{self.package}:/pkg:ro", "-w", "/work",
                             *(["-v", f"{Path(host_qemu()).resolve()}:{QEMU}:ro"] if self.arch == "aarch64" else []),
-                            "-e", "HOME=/work/home", "-e", "LC_ALL=C", BUILD_IMAGE, *exe, *args, "--outputdir", "/work/out"],
+                            "-e", "HOME=/work/home", "-e", "LC_ALL=C", *seeded(seed, *(PRELOAD if self.arch == "x86_64" else ())), BUILD_IMAGE, *exe, *args, "--outputdir", "/work/out"],
                            capture_output=True, text=True, timeout=timeout)
         return _finish(work, out_dir, p, t0)
 
@@ -192,7 +227,7 @@ class Device(Runner):
         if r.returncode:
             raise RuntimeError(r.stdout + r.stderr)
 
-    def run(self, inputs, args, out_dir, timeout=7200):
+    def run(self, inputs, args, out_dir, timeout=7200, seed=None):
         self.install()
         if out_dir.exists():
             shutil.rmtree(out_dir)
@@ -201,11 +236,16 @@ class Device(Runner):
         self.adb("shell", f"rm -rf {job} && mkdir -p {job}/out {job}/home")
         for f in inputs.iterdir():
             self.adb("push", str(f), f"{job}/{f.name}")
-        cmd = " ".join(shlex.quote(a) for a in args)
+        cmd, numbers, wrapper = " ".join(shlex.quote(a) for a in args), "", ""
+        if seed is not None:
+            wrapper = f"{job}/trace_random "
+            numbers = f"PANDY_SEED={seed} PANDY_SEED_TRACE={job}/out/{RANDOM_TRACE} "
+            self.adb("push", str(random_tools() / "trace_random.aarch64"), f"{job}/trace_random")
+            self.adb("shell", f"chmod 755 {job}/trace_random")
         t0 = time.time()
         # PANDY_ENGINE_HOME as the app sets it: the engine finds resources/ there (engine/android-location.c).
         mask = format(1 << self.fastest_cpu(), 'x')
-        p = self.adb("shell", f"cd {job} && env -i HOME={job}/home LC_ALL=C TMPDIR={job} PANDY_ENGINE_HOME={self.remote} GLIBC_TUNABLES=glibc.pthread.rseq=0 PATH=/system/bin /system/bin/taskset {mask} {self.remote}/bin/pandy-engine {cmd} --outputdir {job}/out; echo PANDY_RC=$?",
+        p = self.adb("shell", f"cd {job} && env -i HOME={job}/home LC_ALL=C TMPDIR={job} PANDY_ENGINE_HOME={self.remote} GLIBC_TUNABLES=glibc.pthread.rseq=0 {numbers}PATH=/system/bin /system/bin/taskset {mask} {wrapper}{self.remote}/bin/pandy-engine {cmd} --outputdir {job}/out; echo PANDY_RC=$?",
                      timeout=timeout)
         seconds = time.time() - t0
         rc = int(p.stdout.rsplit("PANDY_RC=", 1)[1].strip()) if "PANDY_RC=" in p.stdout else -1
@@ -221,7 +261,6 @@ class Device(Runner):
 def package_identity(package: Path) -> dict:
     """SHA-256 of the engine executable and of the resources tree (the hash of the sorted list of 'sha256  path'
     lines), so a report pins exactly what was tested and the app can show the same numbers."""
-    import hashlib
     exe = Path(package) / "bin" / "pandy-engine"
     res = Path(package) / "resources"
     resources = resources_identity(res)
@@ -232,7 +271,6 @@ DESKTOP_ONLY_RESOURCES = frozenset({"web", "hms", "images", "model", "tooltip", 
 
 
 def resources_identity(res: Path, excluded=()) -> dict:
-    import hashlib
     res = Path(res)
     if not res.is_dir():
         raise FileNotFoundError(f"Missing resources: {res}")

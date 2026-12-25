@@ -67,15 +67,17 @@ class EquivalenceTests(unittest.TestCase):
     def test_smoke_stable_is_smoke_without_what_varies(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):
             smoke, stable = cases.smoke(), cases.smoke_stable()
-        plain = [c for c in smoke if 'fuzzy_skin' not in c['process_overrides']]
-        self.assertEqual(1, len(smoke) - len(plain))
-        self.assertEqual(len(plain), len(stable))
+        plain, seeded = [c for c in smoke if not c.get('seeds')], [c for c in smoke if c.get('seeds')]
+        self.assertEqual((['all'], [[1, 2, 3]]), ([c['process_overrides'].get('fuzzy_skin') for c in seeded], [c['seeds'] for c in seeded]))
+        self.assertEqual(seeded, stable[len(plain):], 'the detection is off there already')
+        self.assertEqual('0', seeded[0]['process_overrides']['detect_floating_vertical_shell'])
+        self.assertEqual([], [c for c in smoke if 'fuzzy_skin' in c['process_overrides'] and not c.get('seeds')])
         for before, after in zip(plain, stable):
             self.assertEqual({**before['process_overrides'], 'detect_floating_vertical_shell': '0'}, after['process_overrides'])
             for key in ('printer', 'process', 'filaments', 'objects', 'filament_overrides', 'args'):
                 self.assertEqual(before[key], after[key], key)
-        ids = [c['id'] for c in smoke + stable]
-        self.assertEqual(len(ids), len(set(ids)))
+        for suite in (plain + stable, smoke):
+            self.assertEqual(len(suite), len({c['id'] for c in suite}))
 
     def test_materialise_resolves_and_applies_overrides(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()):
@@ -184,6 +186,61 @@ class EquivalenceTests(unittest.TestCase):
                 with patch.object(run, 'judge', return_value={'id': case['id'], 'status': status}):
                     self.assertEqual(want, run.check_case(case, None, None, Path(tmp))['status'], (case['note'], status))
                 self.assertEqual(want == 'FAIL', output.exists())  # a failing output is kept
+
+    def seeded(self, tmp, ours=None, theirs=None, trace=None):
+        """Judges a case with two seeds. [ours], [theirs]: seed -> the outer wall each side draws, by default the seed's own."""
+        case = {'id': 'x', 'note': 'n', 'seeds': [1, 2], 'filaments': ['f'], 'process_overrides': {}, 'filament_overrides': {}}
+        asked = []
+
+        class Side:
+            def __init__(self, name, walls):
+                self.name, self.walls = name, walls or (lambda seed: f'G1 X{seed} E1')
+
+            def describe(self):
+                return {'image_id': 'i'}
+
+            def run(self, inputs, args, out_dir, seed=None):
+                asked.append((self.name, seed))
+                out_dir.mkdir(parents=True)
+                if wall := self.walls(seed):
+                    with zipfile.ZipFile(out_dir / 'out.gcode.3mf', 'w') as z:
+                        z.writestr('Metadata/plate_1.gcode', f'G28\nG29\n; CHANGE_LAYER\n; FEATURE: Outer wall\n{wall}\n; FEATURE: Sparse infill\nG1 X9 E1\n')
+                        z.writestr('Metadata/project_settings.config', '{}')
+                    (out_dir / 'result.json').write_text('{"return_code": 0}')
+                used = trace(self.name, seed) if trace else f'seed {seed}\n'
+                if used is not None:
+                    (out_dir / 'random.txt').write_text(used)
+                return runners.Run(0, 1.0, '', '', out_dir)
+
+        with tempfile.TemporaryDirectory(dir=tmp) as folder, patch.object(run, 'BUILD', Path(folder)), patch.object(run, 'STABLE', {'x'}), \
+                patch.object(cases, 'materialise', return_value=['--slice']), patch.object(verify_settings, 'verify', side_effect=lambda *_: []):
+            row = run.check_case(case, Side('official', theirs), Side('engine', ours), Path(folder) / 'run')
+        self.assertEqual({('official', 1), ('official', 2), ('engine', 1), ('engine', 2)}, set(asked))
+        return row
+
+    def test_a_case_with_random_numbers_passes_on_the_same_bytes_for_each_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            row = self.seeded(tmp)
+            self.assertEqual(('pass', 2), (row['status'], len(row['compare']['gcode'])))
+            self.assertEqual('FAIL', self.seeded(tmp, ours=lambda s: f'G1 X{s if s == 1 else 7} E1')['status'], 'other bytes with the second seed')
+            self.assertEqual('FAIL', self.seeded(tmp, ours=lambda s: s == 1 and 'G1 X1 E1')['status'], 'no slice with the second seed')
+
+    def test_random_numbers_have_to_arrive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            still = self.seeded(tmp, ours=lambda s: 'G1 X5 E1', theirs=lambda s: 'G1 X5 E1')
+            self.assertEqual('FAIL', still['status'], 'the same bytes, but the seeds move nothing')
+            for name in ('official', 'engine'):
+                for used in (None, '', 'seed 7\n', 'seed 1\nseed 1\n'):
+                    row = self.seeded(tmp, trace=lambda who, seed: used if who == name and seed == 1 else f'seed {seed}\n')
+                    side = row['reference' if name == 'official' else 'candidate']
+                    self.assertEqual(('FAIL', 1), (row['status'], len(side['profile_errors'])), (name, used))
+
+    def test_official_slices_with_other_random_programs_dont_count(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            plain, seeded = cases.make('X1 Carbon'), cases.make('X1 Carbon', seeds=[1])
+            with patch.object(cases, 'random_identity', return_value='changed'):
+                self.assertEqual(plain['id'], cases.make('X1 Carbon')['id'])
+                self.assertNotEqual(seeded['id'], cases.make('X1 Carbon', seeds=[1])['id'])
 
     def test_a_suite_has_every_case_once(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):

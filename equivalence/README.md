@@ -30,7 +30,8 @@ G-code as the official Bambu Studio 02.09.02.65, byte for byte**, on every Bambu
 
 ### Matrix tiers and limits
 
-Fuzzy skin is excluded from the matrix because its surface texture is intentionally random. Saved fuzzy-skin
+Fuzzy skin is excluded from the matrix because its surface texture is intentionally random; the `smoke` suites compare it
+with the random numbers fixed (see Determinism). Saved fuzzy-skin
 outputs and the optional texture diagnostic remain available; the general smoke suite still exercises this setting.
 
 Light green requires all model features and extrusion amounts to stay within observed official variation; support paths
@@ -78,7 +79,7 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 | Suite | Cases | What |
 |---|---|---|
 | `smoke` | 31 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two filaments, H2D two nozzles |
-| `smoke-stable` | 30 | the `smoke` cases without fuzzy skin, with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
+| `smoke-stable` | 31 | the `smoke` cases with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
 | `sweep` | 1001 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |
@@ -117,7 +118,7 @@ an output of the official build, sharing 5 variants with it.
 **The variation comes from floating-shell detection.** Measured on 02.09.02.65 with the x86-64 engine, 10 engine runs
 and 20 official runs of each smoke case:
 
-* With default settings 29 of the 30 cases other than fuzzy skin matched an official output at least once in 10 runs,
+* With default settings 29 of the 30 cases other than fuzzy skin (then without fixed numbers) matched an official output at least once in 10 runs,
   and the last one (five objects) in 11 of 40 more. Fuzzy skin is random and never matched, nor did the official build
   match itself. An engine run matched one of the official runs less often than an official run matched another one: 74%
   against 79% (p = 0.07). Which variant comes up depends on memory contents, so two builds needn't favour the same ones.
@@ -132,6 +133,17 @@ and 20 official runs of each smoke case:
 
 That detection reads memory it has already freed ([the investigation](../docs/equivalence/floating-shell-memory.md)); the
 code is unchanged in 02.09.02.65.
+
+**Fuzzy skin is random on purpose.** Upstream moves the outer wall by numbers from a generator that it seeds once from
+`std::random_device` (`FuzzySkin.cpp`). The case with fuzzy skin therefore runs three times, with seeds 1, 2 and 3, and
+the programs in `random/` give both sides that number and change nothing else. With each seed the G-code must be the same
+byte for byte. With another seed the outer walls must differ, on both sides, so the numbers arrive and do move the wall. Both
+programs write the seed they gave to a file, and a slice in which it wasn't used exactly once fails.
+
+The phone's engine gets the number another way than the PC builds, because it is linked statically: no library can be loaded
+into it, and its file isn't changed. `fixed_random.c` is a library that answers for `std::random_device` in the official build and
+the PC engine. `trace_random.c` runs the phone's engine, emulated or on a phone, and answers the one `getrandom()` call for 4
+bytes that `std::random_device` makes there. None of this is in the app.
 
 **A prime tower varies too, on some printers.** None of the cases prints one yet: in "two filaments" both objects use the
 first. Tried on 02.09.02.65 with a cube and a cylinder of one filament each and that detection off, 6 official and 6

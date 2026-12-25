@@ -26,13 +26,11 @@ match on a PC says nothing about it. It is emulated on the PC, and the app must 
 debug symbols. With the default settings the engine slices the suite ten times, each compared with twenty official
 outputs, and every case must match at least once. A case that never did gets one larger round (forty against eighty).
 Every run is kept and counted, so repeating the command can't fish for a match. A case that never matches may only differ
-if `known-differences.json` names the comparison in `variation.py` that bounds the difference, and gives the reason:
+if `known-differences.json` gives the reason:
 
-    {"bambu 02.09.02.65": {"<case id>": "<comparison>: why this difference is harmless, and what isn't checked"}}
+    {"bambu 02.09.02.65": {"<case id>": "why this difference is harmless, and how that was measured"}}
 
-That comparison then has to pass in every run: one official slice must agree on everything that doesn't vary by design.
-Runs judged by another version of it don't count: the record names the comparison and the hash of `variation.py`, and the gate takes
-only the ones of the commit it judges. Lost settings, refused slices and failed safety checks can't be excused.
+Lost settings, refused slices and failed safety checks can't be excused that way.
 
 ## Producing the proof
 

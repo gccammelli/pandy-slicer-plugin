@@ -33,7 +33,10 @@ BUILD = HERE.parent / "build" / "equiv"
 
 def suite(name: str):
     """The cases of a suite, each once: two of one id would work in the same folders at the same time."""
-    return list({c["id"]: c for c in reversed(named(name))}.values())[::-1]
+    first = {}
+    for c in named(name):
+        first.setdefault(c["id"], c)
+    return list(first.values())
 
 
 def named(name: str):

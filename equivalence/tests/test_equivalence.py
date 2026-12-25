@@ -195,6 +195,13 @@ class EquivalenceTests(unittest.TestCase):
                 self.assertEqual(len(ids), len(set(ids)))
                 self.assertEqual(list(dict.fromkeys(c['id'] for c in run.named(name))), ids)
 
+    def test_a_doubled_case_stays_where_it_came_first(self):
+        a, b, again, c = ({'id': i, 'note': n} for i, n in (('a', 'first'), ('b', ''), ('a', 'second'), ('c', '')))
+        with patch.object(run, 'named', return_value=[a, b, again, c]):
+            kept = run.suite('any')
+        self.assertEqual(['a', 'b', 'c'], [k['id'] for k in kept])
+        self.assertIs(a, kept[0])
+
     def test_unknown_failure_and_bad_settings_cannot_pass_matrix(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp); ref = p / 'ref'; candidate = p / 'phone'; ref.mkdir(); candidate.mkdir()

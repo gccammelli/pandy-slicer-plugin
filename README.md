@@ -42,3 +42,5 @@ The plugin is sideloaded next to Pandy (arm64 phones, Android 8 or newer).
 
 AGPL-3.0, like Bambu Studio, OrcaSlicer, PrusaSlicer and Slic3r it is built on. Pandy is a separate MIT app and links
 none of this code.
+
+<!-- A line to try the merge rules with; it never lands. -->

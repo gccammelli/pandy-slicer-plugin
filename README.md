@@ -38,6 +38,8 @@ The plugin is sideloaded next to Pandy (arm64 phones, Android 8 or newer).
     engine/orca/build-deps.sh aarch64 && engine/orca/build-engine.sh aarch64 && python3 engine/orca/package.py
     ./gradlew -Ppandy.testbed assembleDebug     (test installs; release builds drop the flag)
 
+Never copy or move a build folder to another checkout: build it there. NLopt's build silently changes otherwise.
+
 ## Licence
 
 AGPL-3.0, like Bambu Studio, OrcaSlicer, PrusaSlicer and Slic3r it is built on. Pandy is a separate MIT app and links

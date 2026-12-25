@@ -34,3 +34,4 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" \
     fi
     cmake --build "$B" -j 1 --target $targets
   '
+"$ROOT/engine/tools/check-nlopt.sh" "$ROOT/build/orca/$ARCH/deps"

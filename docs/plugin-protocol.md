@@ -13,7 +13,7 @@ Messages use Android `Messenger`. Each request must have `replyTo` and a `reques
 
 `input` and `output` are read- and write-capable `ParcelFileDescriptor`s supplied by the caller. The caller owns the files. Model and result files are limited to 100 MB; requests are limited to 128,000 characters. The service closes its descriptors and removes engine scratch files. Progress (100), success (101), and error (102) replies contain a `text` string; a cancelled operation reports an error. The caller must reject mismatched IDs and verify results before printing.
 
-For `mode=server`, `request_json` is the version-1 original-project request documented in Pandy's integration notes. The service validates the request and the project, prepares it with the server-compatible rules, verifies the generated plate and applied settings, and replies with the version-1 plate metadata.
+For `mode=server`, `request_json` is the version-1 original-project request documented in Pandy's integration notes. The service validates the request and the project, prepares it with the server-compatible rules, verifies the generated plate and applied settings, and replies with the version-1 plate metadata. Its `warnings` list is the same as in `mode=editor` below; plugins up to 0.1.9 leave it out in this mode.
 
 When conversion creates an external process preset, the plugin resolves its full trusted system profile before invoking the CLI. The CLI can otherwise silently use generic process defaults for an inherit-only preset; this correction intentionally goes beyond the older server's input preparation.
 

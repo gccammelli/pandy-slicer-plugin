@@ -2,6 +2,7 @@ package io.github.gccammelli.pandystudio.slicer
 
 import io.github.gccammelli.pandystudio.io.Zip
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.*
@@ -21,6 +22,14 @@ class PhoneResultTest {
         assertEquals("2", metadata.getValue("source_plate").jsonPrimitive.content)
         assertEquals("1", metadata.getValue("output_plate").jsonPrimitive.content)
         assertContentEquals(byteArrayOf(1), Zip.read(result.file).getValue("Metadata/plate_1.png"))
+    }
+
+    @Test fun passesTheSlicersWarningsOnAndLeavesThemOutWhenUnknown() {
+        fun warnings(given: List<String>?) = Json.parseToJsonElement(PhoneResults.create(request, original, output(), given).metadata).jsonObject["warnings"]
+        val floating = "It seems object \"a\" has floating regions. Please re-orient the object or enable support generation."
+        assertEquals(listOf(floating), warnings(listOf(floating))!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(0, warnings(emptyList())!!.jsonArray.size)
+        assertNull(warnings(null))
     }
 
     @Test fun rejectsUnsafeUnconfirmedOrUnmappedOutput() {

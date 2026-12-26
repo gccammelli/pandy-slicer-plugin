@@ -16,7 +16,8 @@ G-code as the official Bambu Studio 02.09.02.65, byte for byte**, on every Bambu
   ships (`engine/package-android.sh`).
 * **Inputs**: every case is a plain 3MF of generated models or the reference's bundled Benchy (`pandy_equiv/models.py`),
   plus complete system presets resolved through their inheritance and includes, with the case's changes applied, and the command line
-  `--load-settings machine.json;process.json --load-filaments … --slice 0 --export-3mf out.gcode.3mf model.3mf`.
+  `--load-settings machine.json;process.json --load-filaments … --arrange 0 --wipe-tower-x=… --wipe-tower-y=… --slice 0 --export-3mf out.gcode.3mf model.3mf`.
+  Since input format 4 the plate is sliced as placed; before, the slicer rearranged it first.
   The app builds slice jobs the same way (`shared/…/slicer/Job.kt`).
 * **Verdict**: every `Metadata/plate_N.gcode` must be byte-identical for a byte-identical pass. Nothing in the G-code is normalised. A case
   where the reference refuses the settings passes only if the candidate refuses them with the same return code.

@@ -77,9 +77,8 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     if candidate and not (folder / 'reference/out.gcode.3mf').is_file():
         raise SystemExit(f'Run the official reference first: {name}')
     selected, models, overrides, more_filaments = CASES[name]
-    spacing = 36.0 if len(models) > 4 else 45.0
     case = dict(printer=selected[0], process=selected[1], filaments=[selected[2], *more_filaments],
-                objects=cases.plate(*models, spacing=spacing), process_overrides=overrides, filament_overrides={}, args=['--strict'])
+                objects=cases.plate(*models, overrides=overrides), process_overrides=overrides, filament_overrides={}, args=['--strict'])
     if inputs.exists():
         shutil.rmtree(inputs)
     cli = cases.materialise(case, inputs)

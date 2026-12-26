@@ -91,11 +91,14 @@ data class SliceJob(
         }
     }
 
-    /** The slicer's arguments, relative to the job directory; the runner appends --outputdir. */
-    fun arguments(): List<String> = listOf(
+    /**
+     * The slicer's arguments, relative to the job directory; the runner appends --outputdir. The plate is sliced as the
+     * user laid it out ([Placement]).
+     */
+    fun arguments(library: PresetLibrary): List<String> = listOf(
         "--load-settings", "machine.json;process.json",
         "--load-filaments", filaments.indices.joinToString(";") { "filament${it + 1}.json" },
-    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + listOf(
+    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + Placement.arguments(library.preset(printer)) + listOf(
         "--slice", "0", "--export-3mf", OUTPUT, "model.3mf",
     )
 

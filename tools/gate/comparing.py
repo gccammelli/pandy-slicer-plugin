@@ -155,12 +155,7 @@ def bambu_parity(inputs: str, binary: str, made_by: str) -> tuple:
 
     def compare(suite: str, ref_runs: int, build="x86_64"):
         name = f"gate-{secrets.token_hex(6)}"
-        env = dict(os.environ)
-        if build == "aarch64":
-            # The emulator comes with the image, so that nothing has to be installed; runners.py reads the variable.
-            env["PANDY_QEMU"] = str(ROOT / "build/qemu-aarch64-static")
-            must(*docker(ORCA_QEMU_IMAGE, "cp", "/usr/bin/qemu-aarch64-static", "build/"))
-        run(sys.executable, "run.py", "check", "--suite", suite, "--candidate", build, "--ref-runs", ref_runs, "--name", name, cwd=ROOT / "equivalence", env=env)
+        run(sys.executable, "run.py", "check", "--suite", suite, "--candidate", build, "--ref-runs", ref_runs, "--name", name, cwd=ROOT / "equivalence")
         out = ROOT / "build/equiv" / name
         if not (out / "run.json").exists():
             raise SystemExit("A comparison didn't finish. Nothing was posted; run this again to continue.")
@@ -186,7 +181,7 @@ def bambu_parity(inputs: str, binary: str, made_by: str) -> tuple:
     stable, arm = ([r for r in done if r["suite"] == suite] for suite in (STABLE, ARM))
     counts = tally([r for r in done if r["suite"] not in (STABLE, ARM)])
     smoke = [r for r in done if r["suite"] == "smoke"]
-    return {n: result_of(c) for n, c in counts.items()}, None, {
+    return {n: result_of(c) for n, c in counts.items()}, {
         "stable_runs": len(stable), "stable": every_time(stable), "arm_runs": len(arm), "arm": every_time(arm), "runs": len(smoke), "ref_runs": min(r["ref_runs"] for r in smoke), "counts": counts, "reference_images": sorted({str(r["reference_image"]) for r in done})}
 
 
@@ -200,15 +195,30 @@ def shipped(engine: Path) -> str:
         return hashlib.sha256(Path(tmp, "engine").read_bytes()).hexdigest()
 
 
-def bambu_version() -> str:
-    """run.py deletes outputs that matched, so slice one more cube to see which version this engine writes."""
-    name = f"gate-version-{secrets.token_hex(6)}"
+def slices_as(build: str) -> str:
+    """The version in the G-code of a cube, which no suite has alone on this printer, sliced as run.py slices: with the same
+    container, user and mounts."""
     sys.path.insert(0, str(ROOT / "equivalence"))
     from pandy_equiv import cases, runners
-    case, work = cases.smoke()[0], ROOT / "build/equiv" / name
+    case, work = cases.make("X1 Carbon", cases.plate("cube"), note="first plate"), ROOT / "build/equiv" / f"gate-version-{secrets.token_hex(6)}"
     arguments = cases.materialise(case, work / "inputs")
-    runners.Engine(ROOT / "build/x86_64/package", "x86_64").run(work / "inputs", arguments, work / "out")
+    runner = runners.Reference() if build == "reference" else runners.Engine(ROOT / "build" / build / "package", build)
+    runner.run(work / "inputs", arguments, work / "out")
+    if (work / "out/stderr.txt").exists():
+        print((work / "out/stderr.txt").read_text(errors="replace")[-500:])
     return generator(work / "out/out.gcode.3mf")
+
+
+def bambu_starts(version: str):
+    """Before anything is counted: the official build, the PC engine and the phone's, emulated, each slice a small plate. A program
+    that starts and then gives up isn't enough. If one can't, the set-up is wrong or there is nothing to compare, and nothing is
+    recorded. From then on every plate that fails counts for good, also if an engine gives up halfway."""
+    # The emulator comes with the image, so that nothing has to be installed; runners.py reads the variable.
+    must(*docker(ORCA_QEMU_IMAGE, "cp", "/usr/bin/qemu-aarch64-static", "build/"))
+    os.environ["PANDY_QEMU"] = str(ROOT / "build/qemu-aarch64-static")
+    for build in ("reference", "x86_64", "aarch64"):
+        if (found := slices_as(build)) != version:
+            raise SystemExit(f"{build}: a first plate gave version {found}, not {version}. No comparison was made or recorded, and nothing was posted.")
 
 
 def settings_are_the_sources():
@@ -225,6 +235,7 @@ def settings_are_the_sources():
 
 def results(engine: str, head: str, made_by: str) -> dict:
     """Builds [engine] from [head], which is checked out, for the PC and the phone, and compares both."""
+    os.umask(0o022)  # the containers read what is made here as another user
     inputs = gate.engine_digest(head, engine)
     if engine == "bambu":
         upstream(engine)
@@ -241,9 +252,12 @@ def results(engine: str, head: str, made_by: str) -> dict:
     folders = [ROOT / ("build/orca" if engine == "orca" else "build") / arch for arch in ("x86_64", "aarch64")]
     paths = [f / ("engine/pandy-engine" if engine == "orca" else "package/bin/pandy-engine") for f in folders]
     binaries = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
-    cases, version, extra = orca_parity() if engine == "orca" else bambu_parity(inputs, " ".join(binaries), made_by)
+    if engine == "orca":
+        cases, version, extra = orca_parity()
+    else:
+        version = gate.engine_versions(head)[engine]
+        bambu_starts(version)
+        cases, extra = bambu_parity(inputs, " ".join(binaries), made_by)
     if [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths] != binaries:
         raise SystemExit("The engine changed during the comparison. Nothing was posted.")
-    if version is None:
-        version = bambu_version()
     return dict(extra, engine_version=version, engine_inputs=inputs, cases=cases, binary_sha256=binaries[0], arm_sha256=shipped(paths[1]))

@@ -3,6 +3,7 @@
 A phone test only counts while this file and comparing.py say the same (gate.maker), comments, docstrings and layout apart."""
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ TEST_APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
 
 
 def build_test_app():
+    os.umask(0o022)  # as in comparing.py: both use the same build folders
     for engine in gate.ENGINES:
         build(engine, "aarch64")
     must("engine/package-android.sh")

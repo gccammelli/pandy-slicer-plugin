@@ -569,7 +569,7 @@ def report(_):
         "0.20mm Standard @BBL X1C, Bambu PLA Basic; printer columns use that printer's own default process and PLA.", "",
         "## What was compared", "",
         "| | |", "|---|---|",
-        "| Official build | Bambu Studio 02.08.02.61 Linux AppImage (SHA-256 pinned in Pandy Slicer's Dockerfile), x86-64, "
+        "| Official build | Bambu Studio 02.09.02.65 Linux AppImage (SHA-256 pinned in Pandy Slicer's Dockerfile), x86-64, "
         f"Docker image `{image[:19]}` |",
         f"| Phone engine | `pandy-engine` arm64, SHA-256 `{pkg['engine_sha256']}` |",
         f"| Profiles | the retained CLI resource subset of the official release, tree SHA-256 `{pkg['resources_sha256']}` ({pkg['resources_files']} files) |",

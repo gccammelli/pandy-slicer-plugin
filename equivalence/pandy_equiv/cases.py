@@ -65,23 +65,30 @@ def resolved_profiles(case: dict) -> dict:
             "filaments": [clean(lib.resolve(f)) for f in case["filaments"]]}
 
 
+def random_identity() -> str:
+    """Of the programs that fix the random numbers: official slices made with others don't count."""
+    return hashlib.sha256(b"".join(p.name.encode() + p.read_bytes() for p in sorted((HERE / "fixed_random").glob("*.c")))).hexdigest()
+
+
 def case_id(case: dict) -> str:
     body = json.dumps({"format": INPUT_FORMAT, "resolved_profiles": resolved_profiles(case),
                        "model_generator_sha256": hashlib.sha256(Path(models.__file__).read_bytes()).hexdigest(),
                        "benchy_sha256": models.BENCHY_SHA256 if any(o["model"] == "benchy" for o in case["objects"]) else None,
+                       **({"random": random_identity()} if case.get("seeds") else {}),
                        **{k: v for k, v in case.items() if k not in ("id", "note")}}, sort_keys=True)
     return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
 def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=None, filaments=None, process=None, note="", args=None,
-         nozzle_volume_type=None):
-    """[nozzle_volume_type]: the flow type of each extruder, left first, as SliceJob.nozzleVolumeTypes passes it."""
+         nozzle_volume_type=None, seeds=None):
+    """[nozzle_volume_type]: the flow type of each extruder, left first, as SliceJob.nozzleVolumeTypes passes it.
+    [seeds]: the case uses random numbers. Both sides slice it once for each seed, with the same numbers (runners.py)."""
     p, default_process, pla = PRINTERS[printer]
     if nozzle_volume_type:
         args = [*(args or []), "--nozzle-volume-type", ",".join(nozzle_volume_type)]
     c = {"printer": p, "process": process or default_process, "filaments": filaments or [pla],
          "objects": objects or plate(*FEATURES, overrides=overrides), "process_overrides": overrides or {},
-         "filament_overrides": filament_overrides or {}, "args": args or [], "note": note}
+         "filament_overrides": filament_overrides or {}, "args": args or [], "note": note, **({"seeds": list(seeds)} if seeds else {})}
     c["id"] = case_id(c)
     return c
 
@@ -98,7 +105,9 @@ def smoke():
         make("A1", plate("cube"), overrides={"spiral_mode": "1", "wall_loops": "1", "top_shell_layers": "0", "sparse_infill_density": "0%"}, note="vase mode"),
         make("X1 Carbon", plate("cube", "cube", "cube", overrides={"print_sequence": "by object"}), overrides={"print_sequence": "by object"}, note="sequential printing"),
         make("X1 Carbon", plate("sphere"), overrides={"ironing_type": "top"}, note="ironing"),
-        make("X1 Carbon", plate("torus"), overrides={"fuzzy_skin": "all"}, note="fuzzy skin (random: seeded?)"),
+        # Moves the outer wall at random. The detection is off as in smoke_stable(), or the plate also varies for that reason.
+        make("X1 Carbon", plate("torus"), overrides={"fuzzy_skin": "all", "detect_floating_vertical_shell": "0"}, note="fuzzy skin, the same random numbers",
+             seeds=(1, 2, 3)),
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "arachne"}, note="Arachne walls"),
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "classic"}, note="classic walls"),
         make("H2D", plate("cube", "cylinder"), filaments=[PRINTERS["H2D"][2]] * 2, note="H2D two nozzles"),
@@ -108,6 +117,15 @@ def smoke():
         make("H2S", nozzle_volume_type=["High Flow"], note="H2S, one High Flow nozzle"),
     ]
     return cases
+
+
+def smoke_stable():
+    """The smoke cases with floating-shell detection off: the official build repeats these exactly (README.md,
+    "Determinism"), so a candidate must give the same bytes on the first try. Fuzzy skin has it off already."""
+    keys = {v: k for k, (v, *_) in PRINTERS.items()}
+    return [make(keys[c["printer"]], c["objects"], {**c["process_overrides"], "detect_floating_vertical_shell": "0"},
+                 c["filament_overrides"], c["filaments"], c["process"], f"{c['note']}, floating shells off", c["args"])
+            for c in smoke() if not c.get("seeds")] + [c for c in smoke() if c.get("seeds")]
 
 
 def _values(key: str, default):

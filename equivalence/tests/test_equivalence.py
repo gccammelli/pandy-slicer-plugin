@@ -1,16 +1,19 @@
 import hashlib
 import json
+import os
 import math
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import matrix
+import run
 import geometry
 import yellow_diagnostics
 from pandy_equiv import cases, models, profiles, runners, safety, verify_settings
@@ -62,6 +65,21 @@ class EquivalenceTests(unittest.TestCase):
             self.assertAlmostEqual(0.2, paths[1])
             self.assertGreater(len(paths[0]), 20)
             self.assertEqual(1, sum((pt == (10, 10)).all() for pt in paths[0]))
+
+    def test_smoke_stable_is_smoke_without_what_varies(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            smoke, stable = cases.smoke(), cases.smoke_stable()
+        plain, seeded = [c for c in smoke if not c.get('seeds')], [c for c in smoke if c.get('seeds')]
+        self.assertEqual((['all'], [[1, 2, 3]]), ([c['process_overrides'].get('fuzzy_skin') for c in seeded], [c['seeds'] for c in seeded]))
+        self.assertEqual(seeded, stable[len(plain):], 'the detection is off there already')
+        self.assertEqual('0', seeded[0]['process_overrides']['detect_floating_vertical_shell'])
+        self.assertEqual([], [c for c in smoke if 'fuzzy_skin' in c['process_overrides'] and not c.get('seeds')])
+        for before, after in zip(plain, stable):
+            self.assertEqual({**before['process_overrides'], 'detect_floating_vertical_shell': '0'}, after['process_overrides'])
+            for key in ('printer', 'process', 'filaments', 'objects', 'filament_overrides', 'args'):
+                self.assertEqual(before[key], after[key], key)
+        for suite in (plain + stable, smoke):
+            self.assertEqual(len(suite), len({c['id'] for c in suite}))
 
     def test_materialise_resolves_and_applies_overrides(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()):
@@ -153,6 +171,177 @@ class EquivalenceTests(unittest.TestCase):
             self.assertTrue(any('filament_max_volumetric_speed' in e for e in errors))
             write({k: v for k, v in good.items() if k != 'wall_loops'})
             self.assertTrue(any('wall_loops' in e for e in verify_settings.verify(output, p, c)))
+
+    def test_each_filaments_nozzle_variants_are_checked_at_their_own_position(self):
+        names = ['Direct Drive Standard', 'Direct Drive High Flow']
+        filament = {'filament_extruder_variant': names, 'filament_max_volumetric_speed': ['25', '40']}
+        key = 'filament_max_volumetric_speed'
+        actual = {'filament_self_index': ['1', '1', '2', '2'], 'filament_extruder_variant': names * 2, key: ['21', '29', '25', '40']}
+        self.assertEqual([('25', 2), ('40', 3)], verify_settings._filament_values(actual, filament, key, 1))
+        # End to end: any wrong value of either filament still fails, whichever nozzle variant it belongs to.
+        c = {'filaments': ['a', 'b'], 'process_overrides': {}, 'filament_overrides': {}}
+        process = {'layer_height': '0.2', 'wall_loops': '3', 'sparse_infill_density': '15%', 'outer_wall_speed': '200'}
+        first = {**filament, key: ['21', '29'], 'filament_density': ['1.26', '1.26']}
+        second = {**filament, 'filament_density': ['1.28', '1.28']}
+        good = {**actual, **process, 'printer_model': 'X1', 'filament_density': ['1.26', '1.26', '1.28', '1.28']}
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            for name, value in (('machine', {'printer_model': 'X1'}), ('process', process), ('filament1', first), ('filament2', second)):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            def errors(values):
+                with zipfile.ZipFile(p / 'out.3mf', 'w') as z:
+                    z.writestr('Metadata/plate_1.gcode', 'G28\n')
+                    z.writestr('Metadata/project_settings.config', json.dumps({**good, key: values}))
+                return verify_settings.verify(p / 'out.3mf', p, c)
+            self.assertEqual([], errors(['21', '29', '25', '40']))
+            for n in range(4):
+                wrong = ['21', '29', '25', '40']; wrong[n] = '2'
+                self.assertEqual(1, len(errors(wrong)), n)
+            self.assertTrue(errors(['25', '40', '21', '29']))  # the two filaments swapped
+            self.assertTrue(errors(['21', '29']))  # filament 2 missing
+            # Filament 2's High Flow row missing from every list: consistent with itself, but not what was asked for.
+            good.update(filament_self_index=['1', '1', '2'], filament_extruder_variant=[*names, names[0]])
+            self.assertTrue(errors(['21', '29', '25']))
+            # Lists that don't name exactly the variants asked for, though every first value is right.
+            right = ['21', '29', '25', '40']
+            for owners, variants, values in ((['1', '1', '2', '2'], [names[0]] * 2 + names, right),       # doubled
+                                             (['1', '1', '2', '2'], [names[0], 'Other', *names], right),  # unknown
+                                             (['1', '1', '2'], names * 2, right),                         # lengths differ
+                                             ([], [], ['21', '25'])):                                     # no lists
+                good.update(filament_self_index=owners, filament_extruder_variant=variants)
+                self.assertTrue(any(e.startswith(key + ': ') for e in errors(values)), (owners, variants))
+        # One value per filament: compared at the filament's own index.
+        single = {'filament_extruder_variant': names, key: ['25']}
+        self.assertEqual([(['25'], 1)], verify_settings._filament_values({key: ['21', '25']}, single, key, 1))
+
+    def test_a_stable_case_only_passes_on_the_first_output(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}), patch.object(run, 'STABLE', None), \
+                tempfile.TemporaryDirectory() as tmp:
+            stable, other = cases.smoke_stable()[0], cases.smoke()[0]
+            for case, status, want in ((stable, 'pass', 'pass'), (stable, 'pass-matches-reference-variant', 'FAIL'),
+                                       (stable, 'pass-both-refused', 'FAIL'), (stable, 'FAIL', 'FAIL'),
+                                       (other, 'pass-matches-reference-variant', 'pass-matches-reference-variant'),
+                                       (other, 'pass-both-refused', 'pass-both-refused')):
+                output = Path(tmp) / 'candidate' / case['id']; output.mkdir(parents=True, exist_ok=True)
+                with patch.object(run, 'judge', return_value={'id': case['id'], 'status': status}):
+                    self.assertEqual(want, run.check_case(case, None, None, Path(tmp))['status'], (case['note'], status))
+                self.assertEqual(want == 'FAIL', output.exists())  # a failing output is kept
+
+    def seeded(self, tmp, ours=None, theirs=None, trace=None, code=lambda who, seed: 0):
+        """Judges a case with two seeds. [ours], [theirs]: seed -> the outer wall each side draws, by default the seed's own."""
+        case = {'id': 'x', 'note': 'n', 'seeds': [1, 2], 'filaments': ['f'], 'process_overrides': {}, 'filament_overrides': {}}
+        asked = []
+
+        class Side:
+            def __init__(self, name, walls):
+                self.name, self.walls = name, walls or (lambda seed: f'G1 X{seed} E1')
+
+            def describe(self):
+                return {'image_id': 'i'}
+
+            def run(self, inputs, args, out_dir, seed=None):
+                asked.append((self.name, seed))
+                out_dir.mkdir(parents=True)
+                if wall := self.walls(seed):
+                    with zipfile.ZipFile(out_dir / 'out.gcode.3mf', 'w') as z:
+                        z.writestr('Metadata/plate_1.gcode', f'G28\nG29\n; CHANGE_LAYER\n; FEATURE: Outer wall\n{wall}\n; FEATURE: Sparse infill\nG1 X9 E1\n')
+                        z.writestr('Metadata/project_settings.config', '{}')
+                    (out_dir / 'result.json').write_text('{"return_code": 0}')
+                used = trace(self.name, seed) if trace else f'seed {seed}\n'
+                if used is not None:
+                    (out_dir / 'random.txt').write_text(used)
+                return runners.Run(code(self.name, seed), 1.0, '', '', out_dir)
+
+        with tempfile.TemporaryDirectory(dir=tmp) as folder, patch.object(run, 'BUILD', Path(folder)), patch.object(run, 'STABLE', {'x'}), \
+                patch.object(cases, 'materialise', return_value=['--slice']), patch.object(verify_settings, 'verify', side_effect=lambda *_: []):
+            row = run.check_case(case, Side('official', theirs), Side('engine', ours), Path(folder) / 'run')
+        self.assertEqual({('official', 1), ('official', 2), ('engine', 1), ('engine', 2)}, set(asked))
+        return row
+
+    def test_a_case_with_random_numbers_passes_on_the_same_bytes_for_each_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            row = self.seeded(tmp)
+            self.assertEqual(('pass', 2), (row['status'], len(row['compare']['gcode'])))
+            self.assertEqual('FAIL', self.seeded(tmp, ours=lambda s: f'G1 X{s if s == 1 else 7} E1')['status'], 'other bytes with the second seed')
+            self.assertEqual('FAIL', self.seeded(tmp, ours=lambda s: s == 1 and 'G1 X1 E1')['status'], 'no slice with the second seed')
+
+    def test_random_numbers_have_to_arrive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            still = self.seeded(tmp, ours=lambda s: 'G1 X5 E1', theirs=lambda s: 'G1 X5 E1')
+            self.assertEqual('FAIL', still['status'], 'the same bytes, but the seeds move nothing')
+            for name in ('official', 'engine'):
+                for used in (None, '', 'seed 7\n', 'seed 1\nseed 1\n'):
+                    row = self.seeded(tmp, trace=lambda who, seed: used if who == name and seed == 1 else f'seed {seed}\n')
+                    side = row['reference' if name == 'official' else 'candidate']
+                    self.assertEqual(('FAIL', 1), (row['status'], len(side['profile_errors'])), (name, used))
+
+    def test_a_run_that_ends_with_an_error_is_no_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, side in (('official', 'reference'), ('engine', 'candidate')):
+                for seed in (1, 2):
+                    row = self.seeded(tmp, code=lambda who, s: 137 if (who, s) == (name, seed) else 0)
+                    self.assertEqual(('FAIL', ['output exists, but the slicer ended with 137']), (row['status'], row[side]['profile_errors']), (name, seed))
+
+    def test_the_exit_code_counts_without_seeds_too(self):
+        case = {'id': 'x', 'note': 'n', 'filaments': ['f'], 'process_overrides': {}, 'filament_overrides': {}}
+
+        def judged(theirs, ours):
+            """[theirs], [ours]: the exit code, the return code in result.json, and whether there is a G-code file."""
+            def side(code, said, sliced):
+                def go(inputs, args, out_dir, seed=None):
+                    out_dir.mkdir(parents=True)
+                    if sliced:
+                        with zipfile.ZipFile(out_dir / 'out.gcode.3mf', 'w') as z:
+                            z.writestr('Metadata/plate_1.gcode', 'G1 X1 E1')
+                            z.writestr('Metadata/project_settings.config', '{}')
+                    (out_dir / 'result.json').write_text(json.dumps({'return_code': said}))
+                    return runners.Run(code, 1.0, '', '', out_dir)
+                return Mock(run=go, describe=lambda: {'image_id': 'i'})
+            with tempfile.TemporaryDirectory() as folder, patch.object(run, 'BUILD', Path(folder)), patch.object(cases, 'materialise', return_value=[]), \
+                    patch.object(verify_settings, 'verify', side_effect=lambda *_: []):
+                return run.judge(case, side(*theirs), side(*ours), Path(folder) / 'run')['status']
+        good, refused = (0, 0, True), (238, -18, False)
+        self.assertEqual(['pass', 'pass-both-refused'], [judged(good, good), judged(refused, refused)])
+        for bad in ((1, 0, True), (139, 0, True), (-1, 0, True)):
+            self.assertEqual(['FAIL', 'FAIL'], [judged(good, bad), judged(bad, good)], bad)
+        for bad in ((0, -18, False), (137, -18, False), (238, 0, False)):
+            self.assertEqual(['FAIL', 'FAIL'], [judged(refused, bad), judged(bad, refused)], bad)
+
+    def test_other_users_can_read_the_random_programs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def compiled(*_, **__):
+                next(Path(tmp).rglob('random-*')).joinpath('complete').touch()
+                return subprocess.CompletedProcess([], 0)
+            before = os.umask(0o077)
+            try:
+                with patch.object(runners, 'REPO', Path(tmp)), patch.object(runners.subprocess, 'run', side_effect=compiled):
+                    self.assertEqual(0o755, runners.random_tools().stat().st_mode & 0o777)
+            finally:
+                os.umask(before)
+
+    def test_official_slices_with_other_random_programs_dont_count(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            plain, seeded = cases.make('X1 Carbon'), cases.make('X1 Carbon', seeds=[1])
+            with patch.object(cases, 'random_identity', return_value='changed'):
+                self.assertEqual(plain['id'], cases.make('X1 Carbon')['id'])
+                self.assertNotEqual(seeded['id'], cases.make('X1 Carbon', seeds=[1])['id'])
+
+    def test_a_suite_has_every_case_once(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            both = next(c['id'] for c in cases.smoke_stable() if c['note'].startswith('X1 Carbon'))
+            self.assertEqual(2, len(run.named(f'case:{both}')))  # smoke-stable's, and the sweep's of the same setting
+            self.assertEqual([both], [c['id'] for c in run.suite(f'case:{both}')])
+            for name in ('smoke', 'smoke-stable', 'sweep'):
+                ids = [c['id'] for c in run.suite(name)]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual(list(dict.fromkeys(c['id'] for c in run.named(name))), ids)
+
+    def test_a_doubled_case_stays_where_it_came_first(self):
+        a, b, again, c = ({'id': i, 'note': n} for i, n in (('a', 'first'), ('b', ''), ('a', 'second'), ('c', '')))
+        with patch.object(run, 'named', return_value=[a, b, again, c]):
+            kept = run.suite('any')
+        self.assertEqual(['a', 'b', 'c'], [k['id'] for k in kept])
+        self.assertIs(a, kept[0])
 
     def test_unknown_failure_and_bad_settings_cannot_pass_matrix(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -304,6 +493,24 @@ class EquivalenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'QEMU is unavailable'):
                 runner.run(Path('/input'), [], Path('/output'))
             prepare.assert_not_called()
+
+    def test_pandy_qemu_names_the_emulator_on_this_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qemu, work = Path(tmp).resolve() / 'my-qemu', Path(tmp) / 'work'
+            runner = runners.Engine(Path('/package'), 'aarch64')
+            with patch.dict('os.environ', {'PANDY_QEMU': str(qemu)}), patch.object(runners, '_prepare', return_value=work) as prepare, \
+                    patch.object(runners, '_finish'), patch.object(runners.subprocess, 'run') as run:
+                with self.assertRaisesRegex(RuntimeError, 'my-qemu'):
+                    runner.run(Path('/input'), [], Path('/output'))
+                prepare.assert_not_called()
+                qemu.write_text('')
+                runner.run(Path('/input'), ['--slice'], Path('/output'))
+            command = run.call_args[0][0]
+            self.assertIn(f'{qemu}:/usr/bin/qemu-aarch64-static:ro', command)  # another file here, the same path inside
+            self.assertEqual(['/usr/bin/qemu-aarch64-static', '/pkg/bin/pandy-engine', '--slice'], command[command.index(runners.BUILD_IMAGE) + 1:][:3])
+        with patch.dict('os.environ'):
+            runners.os.environ.pop('PANDY_QEMU', None)
+            self.assertEqual('/usr/bin/qemu-aarch64-static', runners.host_qemu())
 
     def test_desktop_full_resources_are_verified_without_accepting_changed_files(self):
         from types import SimpleNamespace

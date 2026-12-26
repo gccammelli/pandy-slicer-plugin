@@ -1,0 +1,16 @@
+# Tells the merge gate that a review was given or withdrawn. For a fork this event may not post a status itself, so
+# merge-gate.yml, which runs from main, starts when this one has finished.
+name: Review changed
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  noted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: "true"

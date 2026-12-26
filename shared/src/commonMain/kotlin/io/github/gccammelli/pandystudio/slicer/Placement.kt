@@ -20,8 +20,9 @@ object Placement {
     /**
      * How far the tower's front left corner stands from the left and back edge: as far as both engines' own place (X 15,
      * Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. Brim and ribs reach up to 3.2 mm
-     * further left and forward, and with one or two filaments the whole tower ends at most 25 mm behind this corner. Both
-     * engines refuse a tower that is off the plate.
+     * further left and forward, and with one or two filaments the whole tower ends at most 25 mm behind this corner. With
+     * three or more it can be too deep for this room, which both engines refuse: to be solved before Studio lets a plate
+     * have several filaments.
      */
     private const val TOWER_LEFT = 15
     private const val TOWER_BACK = 36
@@ -31,6 +32,8 @@ object Placement {
 
     /** CLI_GCODE_PATH_CONFLICTS, in both engines: printed lines of two objects, or of an object and the tower, cross. */
     private const val PATH_CONFLICT = -101
+    /** CLI_OBJECT_COLLISION_IN_LAYER_PRINT, in both engines: something stands in an area the printer keeps free. */
+    private const val BLOCKED_AREA = -64
 
     /** The arguments that make both engines slice the plate as placed, for printer preset [printer]. */
     fun arguments(printer: Preset?): List<String> = listOf("--arrange", "0") +
@@ -89,9 +92,12 @@ object Placement {
 
     /**
      * What to tell the user instead of the engine's own message, or null to keep that. For crossing lines the engine
-     * suggests moving the prime tower, which Pandy neither shows nor lets the user move.
+     * suggests moving the prime tower, which Pandy neither shows nor lets the user move; for a blocked area it only
+     * says to look at the plate in the desktop slicer.
      */
     fun refusal(outcome: SliceOutcome?, printer: Preset?): String? {
+        if (outcome?.returnCode == BLOCKED_AREA) return "Something is in a part of the plate that has to stay free, such as " +
+            "the front left corner on an X1 or P1. Move your objects away from it and slice again."
         if (outcome?.returnCode != PATH_CONFLICT) return null
         val tower = tower(printer)?.let { (x, y) -> " If they are apart, one may stand where the prime tower goes, from about X $x mm, Y $y mm at the back left of the plate: keep that corner free." }
         return "Objects overlap on the plate. Move them apart and slice again." + tower.orEmpty()

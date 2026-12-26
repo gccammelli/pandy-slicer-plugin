@@ -61,4 +61,9 @@ class PlacementTest {
         assertNull(Placement.refusal(SliceOutcome(-52, "Some objects are located over the boundary of the heated bed."), x1))
         assertNull(Placement.refusal(null, x1))
     }
+
+    @Test fun anObjectInABlockedAreaIsExplained() {
+        val message = Placement.refusal(SliceOutcome(-64, "Object conflicts were detected. Please verify the slicing of all plates in Bambu Studio before uploading."), x1)!!
+        assertTrue("has to stay free" in message && "Bambu Studio" !in message, message)
+    }
 }

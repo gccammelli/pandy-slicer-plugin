@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tokenize
 import zipfile
 from fnmatch import fnmatch
 
@@ -44,6 +45,8 @@ MIN_ARM_CASES = {"bambu": MIN_STABLE_CASES, "orca": MIN_PARITY_CASES["orca"]}
 CATALOG = "tools/gate/catalog.json"
 # Cases that differ from the official build for a reason, reviewed with the change that adds them.
 KNOWN_DIFFERENCES = "tools/gate/known-differences.json"
+# The code that decides what is in a record: one made by another version of it doesn't count.
+MAKERS = {"parity": ("tools/gate/comparing.py",), "phone": ("tools/gate/comparing.py", "tools/gate/on_phone.py")}
 
 
 class Refused(Exception):
@@ -109,6 +112,34 @@ def compared(path: str) -> set:
     return set()
 
 
+def words(source: str) -> list:
+    """What a Python file says, without comments, docstrings and layout. The same in every version of Python from 3.11 on:
+    some split an f-string into parts and some don't, so it is taken as it is written."""
+    lines, found, starts = source.splitlines(keepends=True), [], []
+    for t in tokenize.generate_tokens(io.StringIO(source).readline):
+        name = tokenize.tok_name[t.type]
+        if name.endswith("STRING_START"):
+            starts.append(t.start)
+        elif name.endswith("STRING_END"):
+            (row, column), (last, end) = starts.pop(), t.end
+            if not starts:
+                found.append("".join([*lines[row - 1:last - 1], lines[last - 1][:end]])[column:])
+        elif name in ("NEWLINE", "INDENT", "DEDENT"):
+            # A text that is a statement of its own does nothing.
+            if name == "NEWLINE" and found and found[-1][:1] in "\"'" and (len(found) == 1 or found[-2] in ("NEWLINE", "INDENT", "DEDENT")):
+                found.pop()
+            else:
+                found.append(name)
+        elif not starts and name not in ("COMMENT", "NL", "ENDMARKER"):
+            found.append(t.string)
+    return found
+
+
+def maker(kind: str, read) -> str:
+    """The hash of the code that makes records of this [kind]; [read] gives a file's text."""
+    return hashlib.sha256(json.dumps([words(read(path)) for path in MAKERS[kind]]).encode()).hexdigest()
+
+
 def engine_digest(commit: str, engine: str) -> str:
     return digest({p: v for p, v in app_files(commit).items() if engine in compared(p)})
 
@@ -167,7 +198,8 @@ def requirements(base: str, head: str) -> dict:
     parity = {e for e in ENGINES if was[e] != now[e]}.union(*map(compared, app))
     return {"reviews": changed != {VERSION_FILE} or bool(app), "phone": sorted(ENGINES) if app or CATALOG in changed else [], "parity": sorted(parity),
             "removed": removed_names(base, head), "known": {e: known_differences(head, e, now[e]) for e in sorted(parity)},
-            "catalog": {e: catalog_digest(names) for e, names in catalog(head).items()}}
+            "catalog": {e: catalog_digest(names) for e, names in catalog(head).items()},
+            "made_by": {kind: maker(kind, lambda path: show(head, path)) if after.keys() >= set(paths) else None for kind, paths in MAKERS.items()}}
 
 
 # ---- the evidence
@@ -276,6 +308,13 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
                        if not (result == "same" or result == "differs" and name in known)]
 
 
+def outdated(record, need: dict) -> list:
+    """Not asked at a release: a record that counted when its change was merged still does, whatever the tools do by now."""
+    if record and (not record.get("made_by") or record["made_by"] != need["made_by"][record["kind"]]):
+        return [f"the {record['kind']} record of {record['engine']} was made by another version of {' or '.join(MAKERS[record['kind']])}"]
+    return []
+
+
 def other_binary(phone, parity, engine: str) -> list:
     """The engine that was compared must be the one in the app."""
     if phone and parity and (phone.get("apk_files") or {}).get(LIBRARIES[engine]) != parity.get("arm_sha256"):
@@ -348,13 +387,13 @@ def judge(pr: dict, need: dict, versions: dict, app: str, engines: dict, comment
         problems += coderabbit_problems(checks, comments, reviews, head) + review_problems(found, head)
     phones = latest(current, "phone", "engine")
     for engine in need["phone"]:
-        problems += phone_problems(phones.get(engine), engine, versions[engine], need["catalog"].get(engine))
+        problems += phone_problems(phones.get(engine), engine, versions[engine], need["catalog"].get(engine)) + outdated(phones.get(engine), need)
     if need["phone"] and len({json.dumps(phones[e].get("apk_files"), sort_keys=True) for e in need["phone"] if e in phones}) > 1:
         problems.append("the engines weren't tested in the same app build")
     for engine in need["parity"]:
         same = [r for r in found if r.get("engine_inputs") == engines[engine]]
         record = latest(same, "parity", "engine").get(engine)
-        problems += parity_problems(record, engine, versions[engine], need["known"].get(engine, {})) + other_binary(phones.get(engine), record, engine)
+        problems += parity_problems(record, engine, versions[engine], need["known"].get(engine, {})) + other_binary(phones.get(engine), record, engine) + outdated(record, need)
     if need["removed"] and approval_label(need["removed"]) not in labels:
         problems.append(f"it removes printers or settings, which needs the maintainer's label {approval_label(need['removed'])}: {', '.join(need['removed'])}")
     return problems

@@ -146,6 +146,32 @@ class EquivalenceTests(unittest.TestCase):
                 for b in found[:i]:
                     self.assertGreaterEqual(max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3]), gap, names)
 
+    def test_random_plates_fit_the_printer(self):
+        class Beds(FakePresets):
+            def resolve(self, name):
+                size = {'Small': 180, 'Large': 256}.get(name)
+                return {**super().resolve('M' if size else name), **({'printable_area': ['0x0', f'{size}x0', f'{size}x{size}', f'0x{size}']} if size else {})}
+        profiles = {'process': {'P': {'print_sequence': 'by layer'}}, 'filament': {'F': {}}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=Beds()), \
+                patch.object(cases, 'PROFILES', Path(tmp) / 'profiles.json'), \
+                patch.dict(cases.PRINTERS, {k: (k, 'P', 'F') for k in ('Small', 'Large')}), \
+                patch.object(cases, '_values', return_value=['by object']):
+            cases.PROFILES.write_text(json.dumps(profiles))
+            for printer, bed in (('Small', 180), ('Large', 256)):
+                made = cases.random_cases(1, 200, printer)
+                self.assertTrue(all(c['process_overrides'] == {'print_sequence': 'by object'} for c in made))
+                self.assertTrue(all(cases.fits(c['objects'], (0, 0, bed, bed)) for c in made))
+                self.assertEqual({1, 2, 3}, {len(c['objects']) for c in made}, 'Plates that fit keep all their objects')
+        wide = cases.plate('overhangs', 'cube', overrides={'print_sequence': 'by object'})
+        self.assertFalse(cases.fits(wide, (0, 0, 180, 180)))
+        self.assertTrue(cases.fits(wide, (0, 0, 256, 256)))
+
+    def test_by_object_plates_hold_at_most_four_objects(self):
+        by_object = {'print_sequence': 'by object'}
+        self.assertEqual(4, len(cases.plate(*['cube'] * 4, overrides=by_object)))
+        with self.assertRaises(ValueError):
+            cases.plate(*['cube'] * 5, overrides=by_object)
+
     def test_objects_stand_in_the_middle_of_the_printers_plate(self):
         class Small(FakePresets):
             def resolve(self, name):

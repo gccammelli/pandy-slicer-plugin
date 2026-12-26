@@ -19,10 +19,10 @@ import kotlin.math.min
 object Placement {
     /**
      * How far the tower's front left corner stands from the left and back edge: as far as both engines' own place (X 15,
-     * Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. Brim and ribs reach up to 3.2 mm
-     * further left and forward, and with one or two filaments the whole tower ends at most 25 mm behind this corner. With
-     * three or more it can be too deep for this room, which both engines refuse: to be solved before Studio lets a plate
-     * have several filaments.
+     * Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. Brim and ribs reach up to 3.5 mm
+     * further left and forward. With one filament the whole tower ends at most 12 mm behind this corner; with two, at most
+     * 34 mm at layers of 0.08 mm or more. With two at thinner layers, or with three or more, it can be too deep for this
+     * room, which the engines refuse: to be solved before Studio lets a plate have several filaments.
      */
     private const val TOWER_LEFT = 15
     private const val TOWER_BACK = 36

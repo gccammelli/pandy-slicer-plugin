@@ -35,11 +35,25 @@ FEATURES = ("overhangs", "bridge", "tube", "thin")
 
 def plate(*names, overrides=None):
     """Objects in a grid centred on a 256 mm bed; materialise() moves them to the middle of the case's printer."""
-    spacing = BY_OBJECT_SPACING if (overrides or {}).get("print_sequence") == "by object" else BY_LAYER_SPACING
+    by_object = (overrides or {}).get("print_sequence") == "by object"
+    if by_object and len(names) > 4:
+        raise ValueError("At most four objects fit on the plate when printed one after another")
+    spacing = BY_OBJECT_SPACING if by_object else BY_LAYER_SPACING
     columns = math.ceil(math.sqrt(len(names)))
     rows = math.ceil(len(names) / columns)
     return [{"model": n, "x": CENTRE[0] + (i % columns - (columns - 1) / 2) * spacing,
              "y": CENTRE[1] + (i // columns - (rows - 1) / 2) * spacing, "filament": 1} for i, n in enumerate(names)]
+
+
+def fits(objects, area) -> bool:
+    """Whether every object of a plate() stands within a printer's area (_area()) once it is moved to its middle."""
+    for o in objects:
+        vertices = models.MODELS[o["model"]]().v
+        for axis in (0, 1):
+            size = max(v[axis] for v in vertices) - min(v[axis] for v in vertices)
+            if abs(o["xy"[axis]] - CENTRE[axis]) + size / 2 > (area[axis + 2] - area[axis]) / 2:
+                return False
+    return True
 
 
 # Bumped whenever materialise() changes what the slicer gets for the same case. Version 3 resolves complete
@@ -194,7 +208,12 @@ def random_cases(seed: int, count: int, printer=None, per_case=12):
             picked.setdefault((kind, key), v)
         overrides = {k: v for (kind, k), v in picked.items() if kind == "p"}
         # Benchy is a large real-world model covered by its own slow suite and matrix row.
-        objs = plate(*rng.sample(sorted(k for k in models.MODELS if k != "benchy"), rng.randint(1, 3)), overrides=overrides)
+        names = rng.sample(sorted(k for k in models.MODELS if k != "benchy"), rng.randint(1, 3))
+        objs = plate(*names, overrides=overrides)
+        # Printed one after another, wide models stand too far apart for a small plate: both sides would only refuse it.
+        while len(names) > 1 and not fits(objs, _area(preset_library().resolve(p)["printable_area"])):
+            names.pop()
+            objs = plate(*names, overrides=overrides)
         cases.append(make(pk, objects=objs, overrides=overrides,
                           filament_overrides={k: v for (kind, k), v in picked.items() if kind == "f"},
                           note=f"random seed {seed} #{i}"))

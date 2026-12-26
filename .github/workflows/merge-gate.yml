@@ -2,9 +2,9 @@
 # It runs main's copy of the gate and only reads the pull request's files through git: none of its code runs here.
 name: Merge gate
 
+# GitHub blocks pull_request_target in public repositories unless a setting allows it, so review-changed.yml passes on what
+# happens to a pull request itself.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited, closed]
   issue_comment:
     types: [created, edited, deleted]
   check_run:
@@ -36,14 +36,13 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.number }}
-          # Also what this pull request's commit is or was: another one with the same commit may have been refused because of it.
-          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
-          BEFORE: ${{ github.event.before }}
+          NUMBER: ${{ github.event.issue.number || inputs.number }}
+          # Every open pull request with this commit: one may have been refused because of another.
+          SHA: ${{ github.event.check_run.head_sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          [[ "$NUMBER" =~ ^[0-9]*$ && "$SHA$BEFORE" =~ ^[0-9a-f]*$ ]]
-          same=".[] | select([.head.sha, .merge_commit_sha] | any(. == \"$SHA\" or . == \"$BEFORE\")) | .number"
+          [[ "$NUMBER" =~ ^[0-9]*$ && "$SHA" =~ ^[0-9a-f]*$ ]]
+          same=".[] | select([.head.sha, .merge_commit_sha] | any(. == \"$SHA\")) | .number"
           numbers=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq "$same" | jq -cs ". + [$NUMBER] | unique")
           echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
 

@@ -60,6 +60,11 @@ them doesn't count, so nobody can ask until the answer suits them.
 Each posts a record as a comment. Do the reviews last: they are for one commit, while phone and comparison records stay
 valid until the files they cover change.
 
+What decides a comparison is in `comparing.py`, and a phone test in `on_phone.py` as well. Their records carry a hash of that
+code without comments, docstrings and layout, and the gate refuses one that the commit's own version wouldn't have made. So a
+change to what `comparing.py` does costs hours, in the next pull request that needs a comparison; `evidence.py`, which does the
+rest, can change freely. Decide nothing about an engine there.
+
 ## Releasing
 
 1. Merge a pull request that only raises `versionCode` and `versionName`. It needs no new tests.
@@ -77,8 +82,9 @@ APK has the release key, name and version, and its engines are byte for byte the
   GitHub Actions, branch up to date, no bypass for anyone.
 - Whoever may edit releases could publish by hand on a tag that a broken-off run left behind. GitHub can't refuse that, but the next
   release does, unless the APK is the one the workflow checked.
-- `v*` tags: only a deploy key creates them. Its private half is the secret `RELEASE_KEY` of the `release` environment,
-  which only main's workflows may use. Nobody changes or deletes a tag.
+- `v*` tags: only the deploy key creates them, and not even the owner is an exception. Its private half is the secret
+  `RELEASE_KEY` of the `release` environment, which only main's workflows may use, and there is no other copy. Nobody changes or
+  deletes a version tag, the key included. The key has no exception on main.
 
 `guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding a
 `maintainer-approved-…` label, approving for the maintainer or going around the workflow. It only catches mistakes early and
@@ -89,14 +95,23 @@ would rather stop a harmless command than follow the shell in detail; what enfor
 - The records come from the maintainer's account. A script writes them, but whoever holds that account could forge one.
 - Anyone who can push to this repository counts as the maintainer: GitHub doesn't record reliably who pushed a commit.
 - A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
-- The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
+- The owner can still change the settings above, or add another deploy key, which the tag rule would accept as well. GitHub also
+  lets administrators bypass an environment's rules unless that is switched off there. The hook stops Claude from doing any of
+  this only where it is installed.
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
 - agy needs its sign-in data in the container's memory and `www.googleapis.com`, which serves other Google services too. Its
   tools can reach neither, an answer with a piece of that data is thrown away, and it reviews only the maintainer's own work.
 - Withdrawing an approval, a label or a record takes the gate a minute to notice. To stop a merge at once, make it a draft.
+- GitHub blocks `pull_request_target` in public repositories by default. So that no setting has to allow it, the gate hears of
+  pushes, labels and reviews from `review-changed.yml`, which runs the pull request's own copy. Where that doesn't run (a first
+  contribution waiting for permission, a conflict with main) or was changed by the pull request, a new commit simply has no
+  verdict and can't merge. But a verdict that is already there then outlives a label or approval that is withdrawn: make
+  the pull request a draft, or run the Merge gate workflow by hand with its number.
+- Of two pull requests with the same commit neither passes. If one of them moves on by a push, run the workflow by hand for the other.
 - An app-only change repeats no comparison with the official build. Its engines are built from the same files as the compared
   ones and tested on the phone, but not shown to be the same bytes.
-- A change to `evidence.py` doesn't repeat the comparisons made with its older version. Its reviews have to notice if it should.
+- A record's hash shows which version of the tools made it, not that the tools weren't bypassed. `gate.py` isn't part of it: what
+  the two files use of it is listed in `test_tools.py`.
 - Reviews prove that two models read the change and raised nothing they wanted fixed, not that it is right.
 - The phone test builds the engines and shows which files ran, but a build reuses what its tools consider unchanged, and
   the release's own app code isn't compared with a rebuild.

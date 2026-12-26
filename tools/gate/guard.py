@@ -56,14 +56,20 @@ def values(words: list, *names: str) -> list:
     return found
 
 
+def options(words: list, valued: tuple = TEXT) -> list:
+    """[words] without what is given to the options in [valued]. Texts given to --body and the like decide nothing, also
+    when one is itself the name of an option."""
+    found, given = [], False
+    for word in words:
+        if not given:
+            found.append(word)
+        given = not given and word in valued
+    return found
+
+
 def operands(words: list, valued: tuple) -> list:
     """The words that are neither options nor their values."""
-    return [w for i, w in enumerate(words) if not w.startswith("-") and not (i and words[i - 1] in valued)]
-
-
-def options(words: list) -> list:
-    """[words] without the texts given to --body and the like: what they say decides nothing."""
-    return [w for i, w in enumerate(words) if not (i and words[i - 1] in TEXT)]
+    return [w for w in options(words, valued) if not w.startswith("-")]
 
 
 def endpoint_of(words: list) -> str:
@@ -155,7 +161,7 @@ def is_ours(folder: str) -> bool:
     if not os.path.isdir(folder):
         return False
     origin = subprocess.run(["git", "-C", folder, "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=10).stdout
-    return REPO in origin
+    return REPO in origin.lower()
 
 
 def names_another(words: list) -> bool:
@@ -164,7 +170,7 @@ def names_another(words: list) -> bool:
         named = re.findall(r"^repos/([^/]+/[^/]+)", endpoint_of(words[words.index("api") + 1:]))
     else:
         named = values([w for w in options(words) if not re.search(r"\s", w)], "-R", "--repo")
-    return bool(named) and all(re.fullmatch(r"[\w./:-]*[\w.-]+/[\w.-]+", n) and REPO not in n for n in named)
+    return bool(named) and all(re.fullmatch(r"[\w./:-]*[\w.-]+/[\w.-]+", n) and REPO not in n.lower() for n in named)
 
 
 def problem(text: str, ours, depth: int = 0):
@@ -185,7 +191,7 @@ def problem(text: str, ours, depth: int = 0):
 def main() -> int:
     event = json.load(sys.stdin)
     command = (event.get("tool_input") or {}).get("command") or ""
-    if what := problem(command, lambda: REPO in command or any(map(is_ours, folders(command, event.get("cwd") or os.getcwd())))):
+    if what := problem(command, lambda: REPO in command.lower() or any(map(is_ours, folders(command, event.get("cwd") or os.getcwd())))):
         print(f"Stopped: {what} on {REPO} is the maintainer's to do. {HELP}", file=sys.stderr)
         return 2
     return 0

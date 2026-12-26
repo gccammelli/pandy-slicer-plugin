@@ -48,6 +48,8 @@ pull request: only what changed is built again.
 
 For someone else's pull request, read the change first, then run main's copy of these tools on it with
 `PANDY_CHECKOUT=<folder>`: they refuse until the maintainer has approved that commit, because its code would run with this account.
+If it changes `comparing.py` or `on_phone.py`, take that part in first, as a pull request of its own: records made by main's copy
+don't count for a changed one.
 
 `review --model` picks the reviewers. The `agy/` ones are Gemini and Claude on an Antigravity plan. agy's own sandbox lets a model
 write files, run commands and go online, so `confined.py` runs it in a container (it needs Docker and the image named there): no
@@ -105,7 +107,7 @@ would rather stop a harmless command than follow the shell in detail; what enfor
 - Withdrawing an approval, a label or a record takes the gate a minute to notice. To stop a merge at once, make it a draft.
 - GitHub blocks `pull_request_target` in public repositories by default. So that no setting has to allow it, the gate hears of
   pushes, labels and reviews from `review-changed.yml`, which runs the pull request's own copy. Where that doesn't run (a first
-  contribution waiting for permission, a conflict with main) or was changed by the pull request, a new commit simply has no
+  contribution waiting for permission, a conflict with main, `[skip ci]` in the newest commit's message) or was changed by the pull request, a new commit simply has no
   verdict and can't merge. But a verdict that is already there then outlives a label or approval that is withdrawn: make
   the pull request a draft, or run the Merge gate workflow by hand with its number.
 - Of two pull requests with the same commit neither passes. If one of them moves on by a push, run the workflow by hand for the other.

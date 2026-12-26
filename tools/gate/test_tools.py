@@ -359,6 +359,34 @@ class BuildTest(unittest.TestCase):
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 source(*wrong)
 
+    def test_the_committed_settings_must_be_the_sources(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(comparing, "ROOT", Path(tmp)):
+            tools, source = Path(tmp, "equivalence/pandy_equiv"), Path(tmp, "third_party/bambustudio/src")
+            for name, made_from in (("schema", "libslic3r/PrintConfig.cpp"), ("layout", "slic3r/GUI/Tab.cpp")):
+                for folder in (tools, (source / made_from).parent):
+                    folder.mkdir(parents=True, exist_ok=True)
+                (tools / f"{name}.py").write_text("import shutil, sys\nshutil.copy(sys.argv[1], sys.argv[2])\n")
+                for file in (source / made_from, tools.parent / f"{name}.json"):
+                    file.write_text(f"{name} of 1.2")
+            comparing.settings_are_the_sources()
+            for name in ("schema", "layout"):
+                file = tools.parent / f"{name}.json"
+                file.write_text(f"{name} of 1.1")
+                with self.subTest(name), self.assertRaisesRegex(SystemExit, f"{name}.json isn't"):
+                    comparing.settings_are_the_sources()
+                file.write_text(f"{name} of 1.2")
+            (tools / "layout.py").write_text("raise SystemExit('a setting is missing')")
+            with self.assertRaisesRegex(SystemExit, "Failed"):
+                comparing.settings_are_the_sources()
+
+    def test_bambus_settings_are_checked_before_hours_of_building(self):
+        stop = mock.Mock(side_effect=SystemExit("stale"))
+        with mock.patch.multiple(comparing, upstream=mock.Mock(), settings_are_the_sources=stop, build=mock.Mock()), mock.patch.object(gate, "engine_digest", return_value="i"):
+            with self.assertRaisesRegex(SystemExit, "stale"):
+                comparing.results("bambu", "c", "m")
+            comparing.upstream.assert_called_once_with("bambu")
+            comparing.build.assert_not_called()
+
     def test_an_old_configuration_is_dropped_when_the_inputs_change(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, ran = Path(tmp) / "build/orca/x86_64/engine", []

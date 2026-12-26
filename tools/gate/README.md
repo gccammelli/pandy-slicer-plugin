@@ -82,8 +82,9 @@ APK has the release key, name and version, and its engines are byte for byte the
   GitHub Actions, branch up to date, no bypass for anyone.
 - Whoever may edit releases could publish by hand on a tag that a broken-off run left behind. GitHub can't refuse that, but the next
   release does, unless the APK is the one the workflow checked.
-- `v*` tags: only a deploy key creates them. Its private half is the secret `RELEASE_KEY` of the `release` environment,
-  which only main's workflows may use. Nobody changes or deletes a tag.
+- `v*` tags: only the deploy key creates them, and not even the owner is an exception. Its private half is the secret
+  `RELEASE_KEY` of the `release` environment, which only main's workflows may use, and there is no other copy. Nobody changes or
+  deletes a version tag, the key included. The key has no exception on main.
 
 `guard.py` is a Claude Code hook (PreToolUse, Bash) that stops commands changing these settings, adding a
 `maintainer-approved-…` label, approving for the maintainer or going around the workflow. It only catches mistakes early and
@@ -94,7 +95,9 @@ would rather stop a harmless command than follow the shell in detail; what enfor
 - The records come from the maintainer's account. A script writes them, but whoever holds that account could forge one.
 - Anyone who can push to this repository counts as the maintainer: GitHub doesn't record reliably who pushed a commit.
 - A branch in this repository can carry a workflow of its own that posts a green status. The reviews are what would notice.
-- The owner can still change the settings above. The hook stops Claude from doing so only where it is installed.
+- The owner can still change the settings above, or add another deploy key, which the tag rule would accept as well. GitHub also
+  lets administrators bypass an environment's rules unless that is switched off there. The hook stops Claude from doing any of
+  this only where it is installed.
 - Reviewers can read only a copy of the committed files, but they run as this user: OpenCode's own permissions hold them there.
 - agy needs its sign-in data in the container's memory and `www.googleapis.com`, which serves other Google services too. Its
   tools can reach neither, an answer with a piece of that data is thrown away, and it reviews only the maintainer's own work.

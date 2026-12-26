@@ -211,9 +211,24 @@ def bambu_version() -> str:
     return generator(work / "out/out.gcode.3mf")
 
 
+def settings_are_the_sources():
+    """The app ships Bambu Studio's settings and pages as they are committed; Orca's are made from its source with every package.
+    So these have to be what the source under test gives, or a setting that is new in it would be missing."""
+    source = ROOT / "third_party/bambustudio/src"
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, made_from in (("schema", "libslic3r/PrintConfig.cpp"), ("layout", "slic3r/GUI/Tab.cpp")):  # layout.py reads schema.json
+            made = Path(tmp, f"{name}.json")
+            must(sys.executable, "-B", "-m", f"pandy_equiv.{name}", source / made_from, made, cwd=ROOT / "equivalence")
+            if made.read_bytes() != (ROOT / f"equivalence/{name}.json").read_bytes():
+                raise SystemExit(f"equivalence/{name}.json isn't what {name}.py makes of Bambu Studio's source: make it again and commit it. Nothing was posted.")
+
+
 def results(engine: str, head: str, made_by: str) -> dict:
     """Builds [engine] from [head], which is checked out, for the PC and the phone, and compares both."""
     inputs = gate.engine_digest(head, engine)
+    if engine == "bambu":
+        upstream(engine)
+        settings_are_the_sources()
     build(engine, "x86_64")
     build(engine, "aarch64")
     if engine == "bambu":

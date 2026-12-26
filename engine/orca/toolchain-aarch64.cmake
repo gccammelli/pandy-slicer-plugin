@@ -1,5 +1,6 @@
 # Reuse Android's GUI-header lookups and floating-point settings, but match the
 # Orca release's Clang 18 / libstdc++ 14 toolchain. Wrappers also serve autotools.
+set(PANDY_X86_CONVERSIONS "")  # a GCC plugin, which Clang cannot load
 include("${CMAKE_CURRENT_LIST_DIR}/../toolchains/aarch64-linux-gnu.cmake")
 set(CMAKE_C_COMPILER "${CMAKE_CURRENT_LIST_DIR}/cc-aarch64")
 set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_LIST_DIR}/cxx-aarch64")

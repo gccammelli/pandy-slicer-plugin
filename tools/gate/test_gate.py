@@ -1,6 +1,7 @@
 """The gate must refuse whenever something is missing: one complete case, then each piece taken away or spoiled."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -241,6 +242,17 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(["bambu"], self.need({"equivalence/run.py": "2"})["parity"])
         self.base = gate.git("rev-parse", "HEAD").decode().strip()
         self.assertEqual([], self.need({"equivalence/tests/test_x.py": "2"})["parity"])
+
+    def test_everything_the_equivalence_runner_uses_is_compared(self):
+        repo = Path(__file__).resolve().parents[2]
+        files = [p for p in gate.git("-C", str(repo), "ls-files", "equivalence").decode().split() if gate.in_app(p) and not p.startswith("equivalence/tests/")]
+        beside = {Path(p).stem for p in files if "bambu" not in gate.compared(p)}
+        self.assertEqual({"distribution", "fuzzy_stats", "geometry", "heap_probe", "matrix", "yellow_diagnostics"}, beside, "studies that no record uses")
+        used = [p for p in files if p.endswith(".py") and Path(p).stem not in beside] + ["tools/gate/evidence.py", "engine/orca/smoke.py", "engine/orca/phone-smoke.py"]
+        for path in used:
+            self.assertIsNone(re.search(rf"import .*\b({'|'.join(beside)})\b|\bfrom ({'|'.join(beside)}) ", (repo / path).read_text()), path)
+        for c in ("fixed_random", "trace_random"):  # they decide a case with seeds
+            self.assertIn(f"equivalence/pandy_equiv/fixed_random/{c}.c", files)
 
     def test_an_engine_version_change_needs_its_comparison(self):
         self.assertEqual(["orca"], self.need({gate.ENGINE_KIND: Path(gate.ENGINE_KIND).read_text().replace('"2.0"', '"2.1"')})["parity"])

@@ -9,7 +9,7 @@ The plugin does not imitate the desktop slicers: it runs them.
 
 | Engine | Source | Notes |
 |---|---|---|
-| Bambu Studio 02.08.02.61 (default) | Bambu Lab's published source | [engine/README.md](engine/README.md) |
+| Bambu Studio 02.09.02.65 (default) | Bambu Lab's published source | [engine/README.md](engine/README.md) |
 | OrcaSlicer 2.5.4 | pinned upstream commit, unmodified | [engine/orca/README.md](engine/orca/README.md) |
 
 Each engine is its command-line slicer built with the same compiler and libraries as the official Linux build, with
@@ -37,6 +37,8 @@ The plugin is sideloaded next to Pandy (arm64 phones, Android 8 or newer).
     engine/build-deps.sh aarch64 && engine/build-engine.sh aarch64 && engine/package-android.sh
     engine/orca/build-deps.sh aarch64 && engine/orca/build-engine.sh aarch64 && python3 engine/orca/package.py
     ./gradlew -Ppandy.testbed assembleDebug     (test installs; release builds drop the flag)
+
+Never copy or move a build folder to another checkout: build it there. NLopt's build silently changes otherwise.
 
 ## Licence
 

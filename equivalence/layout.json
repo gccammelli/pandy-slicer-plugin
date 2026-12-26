@@ -16,6 +16,7 @@
      "options": [
       "line_width",
       "initial_layer_line_width",
+      "initial_layer_infill_line_width",
       "outer_wall_line_width",
       "inner_wall_line_width",
       "top_surface_line_width",
@@ -29,6 +30,7 @@
      "options": [
       "seam_position",
       "seam_placement_away_from_overhangs",
+      "seam_embedded_headroom",
       "seam_gap",
       "seam_slope_conditional",
       "scarf_angle_threshold",
@@ -134,6 +136,7 @@
       "bottom_shell_layers",
       "bottom_shell_thickness",
       "bottom_color_penetration_layers",
+      "cross_part_color_penetration",
       "infill_instead_top_bottom_surfaces",
       "internal_solid_infill_pattern"
      ]
@@ -144,6 +147,13 @@
       "sparse_infill_density",
       "fill_multiline",
       "sparse_infill_pattern",
+      "conformal_infill",
+      "conformal_stagger",
+      "conformal_link_keep_layers",
+      "conformal_link_flip_layers",
+      "conformal_pole",
+      "conformal_ray_count",
+      "conformal_hub_radius",
       "locked_skin_infill_pattern",
       "skin_infill_density",
       "locked_skeleton_infill_pattern",
@@ -172,9 +182,13 @@
       "minimum_sparse_infill_area",
       "infill_combination",
       "detect_narrow_internal_solid_infill",
+      "sub_top_surface_pattern",
       "ensure_vertical_shell_thickness",
       "detect_floating_vertical_shell",
-      "internal_bridge_support_thickness"
+      "internal_bridge_support_thickness",
+      "sparse_infill_filament",
+      "solid_infill_filament",
+      "wall_filament"
      ]
     }
    ]
@@ -336,7 +350,8 @@
       "tree_support_branch_distance",
       "tree_support_branch_diameter",
       "tree_support_branch_angle",
-      "tree_support_branch_diameter_angle"
+      "tree_support_branch_diameter_angle",
+      "tree_support_tip_diameter"
      ]
     }
    ]
@@ -364,12 +379,31 @@
       "prime_tower_enable_framework",
       "prime_tower_width",
       "prime_tower_max_speed",
+      "prime_tower_feedrate_factor",
+      "prime_tower_tail_speed_factor",
+      "prime_tower_tail_slowdown_volume",
       "prime_tower_brim_width",
       "prime_tower_infill_gap",
       "prime_tower_rib_wall",
       "prime_tower_extra_rib_length",
       "prime_tower_rib_width",
       "prime_tower_fillet_wall",
+      "prime_tower_acceleration",
+      "prime_tower_line_width",
+      "prime_tower_ramming_line_width",
+      "prime_tower_wipe_speed",
+      "prime_tower_wipe_distance",
+      "prime_tower_flat_ironing",
+      "prime_tower_line_ironing",
+      "prime_tower_ironing_speed",
+      "prime_tower_side_scrape",
+      "prime_tower_side_scrape_face",
+      "prime_tower_side_scrape_length",
+      "prime_tower_side_scrape_height",
+      "prime_tower_side_scrape_speed",
+      "prime_tower_side_scrape_wall_gap",
+      "prime_tower_side_scrape_point_spacing",
+      "prime_tower_side_scrape_along_length",
       "enable_tower_interface_features",
       "wipe_tower_no_sparse_layers"
      ]
@@ -414,10 +448,7 @@
       "interlocking_orientation",
       "interlocking_beam_layer_count",
       "interlocking_depth",
-      "interlocking_boundary_avoidance",
-      "sparse_infill_filament",
-      "solid_infill_filament",
-      "wall_filament"
+      "interlocking_boundary_avoidance"
      ]
     },
     {
@@ -482,6 +513,7 @@
       "filament_velocity_adaptation_factor",
       "filament_cost",
       "temperature_vitrification",
+      "fins_extrude_safe_temp",
       "filament_printable",
       "filament_cooling_before_tower",
       "filament_tower_interface_pre_extrusion_dist",
@@ -496,6 +528,7 @@
       "filament_ramming_travel_time_nc",
       "filament_pre_cooling_temperature",
       "filament_pre_cooling_temperature_nc",
+      "filament_idle_travel_cooling_enabled",
       "nozzle_temperature_range_low",
       "nozzle_temperature_range_high"
      ]
@@ -514,6 +547,8 @@
       "hot_plate_temp",
       "textured_plate_temp_initial_layer",
       "textured_plate_temp",
+      "effect_plate_temp_initial_layer",
+      "effect_plate_temp",
       "nozzle_temperature_initial_layer",
       "nozzle_temperature"
      ]
@@ -524,7 +559,8 @@
       "filament_adaptive_volumetric_speed",
       "filament_max_volumetric_speed",
       "filament_ramming_volumetric_speed",
-      "filament_ramming_volumetric_speed_nc"
+      "filament_ramming_volumetric_speed_nc",
+      "filament_prime_tower_speed_factor_curve"
      ]
     },
     {
@@ -592,6 +628,15 @@
      ]
     },
     {
+     "title": "Auxiliary part cooling fan (left)",
+     "options": [
+      "close_optional_fan_first_x_layers",
+      "first_x_layer_optional_fan_speed",
+      "optional_fan_full_speed_layer",
+      "optional_cooling_fan_speed"
+     ]
+    },
+    {
      "title": "Exhaust fan",
      "options": [
       "activate_air_filtration",
@@ -649,8 +694,10 @@
       "filament_flush_temp",
       "filament_flush_temp_fast",
       "filament_flush_volumetric_speed",
+      "filament_preheat_temperature_delta",
       "long_retractions_when_ec",
-      "retraction_distances_when_ec"
+      "retraction_distances_when_ec",
+      "filament_pre_heating_enabled"
      ]
     }
    ]

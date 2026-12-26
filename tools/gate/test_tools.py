@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -438,6 +439,16 @@ class ParityTest(unittest.TestCase):
         with mock.patch.object(evidence, "ROOT", self.root), mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
             self.assertFalse(evidence.unsafe(self.root / "ok", row, image), "levelling is missing in both")
             self.assertTrue(evidence.unsafe(self.root / "hot", row, image))
+            # A case with seeds: official run k is seed k's, and any of them can be the unsafe one.
+            for k, folder in enumerate(("", "seed2", "seed3")):
+                if k:
+                    shutil.copytree(official, official.with_name(f"run{k}"))
+                    shutil.copytree(self.root / "ok/candidate/a", self.root / f"copy{k}")
+                    shutil.move(self.root / f"copy{k}", self.root / "ok/candidate/a" / folder)
+            row["seeds"] = [1, 2, 3]
+            self.assertFalse(evidence.unsafe(self.root / "ok", row, image))
+            shutil.copy2(self.root / "hot/candidate/a/out.gcode.3mf", self.root / "ok/candidate/a/seed3/out.gcode.3mf")
+            self.assertTrue(evidence.unsafe(self.root / "ok", row, image), "only the last seed's is too hot")
 
     def test_no_gcode_has_no_version(self):
         broken = self.root / "broken.3mf"

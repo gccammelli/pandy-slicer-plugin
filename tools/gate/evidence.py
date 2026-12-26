@@ -376,11 +376,13 @@ def row_result(row: dict, exact: bool = False) -> str:
 
 
 def unsafe(out: Path, row: dict, image) -> bool:
-    """Whether a G-code that differs fails a safety check that the official one passes. No known difference excuses that."""
+    """Whether a G-code that differs fails a safety check that the official one passes, with any of its seeds. No known difference excuses that."""
     sys.path.insert(0, str(ROOT / "equivalence"))
     from pandy_equiv import safety
-    official = ROOT / "build/equiv/reference" / hashlib.sha256(str(image).encode()).hexdigest()[:16] / row["id"] / "run0/out.gcode.3mf"
-    return bool(set(safety.problems(out / "candidate" / row["id"] / "out.gcode.3mf")) - set(safety.problems(official)))
+    official = ROOT / "build/equiv/reference" / hashlib.sha256(str(image).encode()).hexdigest()[:16] / row["id"]
+    ours = out / "candidate" / row["id"]
+    return any(set(safety.problems(ours / (f"seed{seed}" if k else "") / "out.gcode.3mf")) - set(safety.problems(official / f"run{k}/out.gcode.3mf"))
+               for k, seed in enumerate(row.get("seeds") or [None]))
 
 
 def tally(rounds: list) -> dict:

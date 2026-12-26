@@ -59,7 +59,7 @@ if (PANDY_STATIC_EXE)
 endif ()
 
 # Same source and link line as upstream's BambuStudio executable (src/CMakeLists.txt), minus libslic3r_gui.
-add_executable(pandy-engine ${PANDY_UPSTREAM_SRC}/BambuStudio.cpp $<TARGET_OBJECTS:pandy_gui_subset>
+add_executable(pandy-engine ${PANDY_UPSTREAM_SRC}/BambuStudio.cpp ${PANDY_UPSTREAM_SRC}/CLIUtils.cpp $<TARGET_OBJECTS:pandy_gui_subset>
     ${PANDY_ENGINE_DIR}/headless.c ${PANDY_TRAPS} $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/gtk-headless.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-location.c> $<$<BOOL:${PANDY_STATIC_EXE}>:${PANDY_ENGINE_DIR}/android-start.c>)
 pandy_mirror(pandy-engine BambuStudio)
 target_include_directories(pandy-engine PRIVATE ${_extra_includes})
@@ -94,7 +94,7 @@ foreach (_item ${_gui_libs})
 endforeach ()
 message(STATUS "Pandy engine GUI libraries: ${_gui_libs}")
 if (PANDY_STATIC_EXE)
-    target_link_options(pandy-engine PRIVATE -static -Wl,--wrap=readlink -Wl,--wrap=__clone3 -Wl,-e,pandy_start)
+    target_link_options(pandy-engine PRIVATE -static -Wl,-Map=pandy-engine.map -Wl,--wrap=readlink -Wl,--wrap=__clone3 -Wl,-e,pandy_start)
     target_link_directories(pandy-engine PRIVATE ${PANDY_STUB_LIBDIR})
     # hypot, cbrt and pow as x86-64 computes them (engine/x86-libm), ahead of arm64's libm.
     target_link_options(pandy-engine PRIVATE -Wl,--whole-archive ${CMAKE_SOURCE_DIR}/../../build/glibc/libpandy-x86libm.a -Wl,--no-whole-archive)

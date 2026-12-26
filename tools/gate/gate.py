@@ -37,7 +37,7 @@ MIN_PARITY_CASES = {"bambu": 31, "orca": 17}
 # Bambu Studio's output varies, so it is compared this many times, each with this many official runs.
 BAMBU_RUNS, BAMBU_REF_RUNS = 10, 20
 # With floating-shell detection off it repeats itself exactly, and then so must the engine, every time.
-STABLE_RUNS, MIN_STABLE_CASES = 5, 30
+STABLE_RUNS, MIN_STABLE_CASES = 5, 31
 # The engines as the APK carries them. The build for phones can round differently from the one for PCs, so it is compared too.
 LIBRARIES = {"bambu": "lib/arm64-v8a/libpandy_engine.so", "orca": "lib/arm64-v8a/libpandy_orca.so"}
 MIN_ARM_CASES = {"bambu": MIN_STABLE_CASES, "orca": MIN_PARITY_CASES["orca"]}

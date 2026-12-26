@@ -68,7 +68,7 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
     suspend fun slice(job: SliceJob, onLog: (String) -> Unit = {}): EngineRun = withContext(Dispatchers.IO) {
         val library = PresetLibrary(profiles())
         val files = if (kind == EngineKind.ORCA) OrcaJob.files(job, library) else job.resolvedFiles(library)
-        run(files, job.arguments() + SliceWarnings.arguments(kind), SliceJob.OUTPUT, onLog)
+        run(files, job.arguments(library) + SliceWarnings.arguments(kind), SliceJob.OUTPUT, onLog)
     }
 
     /** Runs a prepared server-style job in a fresh directory without mutating engine resources. */

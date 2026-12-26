@@ -85,5 +85,28 @@ def verify(output: Path, inputs: Path, case: dict) -> list[str]:
                     for n, item in enumerate(filament[key]):
                         check(key, item, n)
             else:
-                check(key, filament[key], i)
+                try:
+                    expected = _filament_values(actual, filament, key, i)
+                except ValueError as e:
+                    errors.append(f'{key}: {e}')
+                    continue
+                for want, position in expected:
+                    check(key, want, position)
     return errors
+
+
+def _filament_values(actual, filament, key, i):
+    """Filament [i]'s expected values of [key], each with its position in the sliced settings. Settings with one value
+    per nozzle variant list every variant of filament 1, then of filament 2: filament_self_index names the filament.
+    A ValueError says that the sliced settings don't list exactly the variants that were asked for."""
+    values, names = _values(filament[key]), _values(filament.get('filament_extruder_variant', []))
+    if len(values) < 2 or len(values) != len(names):  # one value per filament
+        return [(filament[key], i)]
+    owners, variants = _values(actual.get('filament_self_index', [])), _values(actual.get('filament_extruder_variant', []))
+    got = len(_values(actual.get(key, [])))
+    if not len(owners) == len(variants) == got:
+        raise ValueError(f'{got} values for {len(variants)} nozzle variants of {len(owners)} filament entries')
+    mine = [n for n, owner in enumerate(owners) if str(owner) == str(i + 1)]
+    if sorted(variants[n] for n in mine) != sorted(names):
+        raise ValueError(f'filament {i + 1} has the nozzle variants {[variants[n] for n in mine]}, not {names}')
+    return [(values[names.index(variants[n])], n) for n in mine]

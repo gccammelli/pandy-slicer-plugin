@@ -5,9 +5,12 @@ ARCH=${1:?x86_64 or aarch64}
 case "$ARCH" in x86_64|aarch64) ;; *) echo 'Unsupported architecture' >&2; exit 2 ;; esac
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 python3 "$ROOT/engine/orca/checkout.py"
+# OpenCV compiles its build time in; CMake takes this instead, so the same build gives the same engine.
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT/third_party/orcaslicer" log -1 --format=%ct)}
 sudo -n docker run --rm -u "$(id -u):$(id -g)" \
+  -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
   -e CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:-2}" -e ARCH="$ARCH" -e GIT_CEILING_DIRECTORIES=/repo/build \
-  -v "$ROOT:/repo" -w /repo pandy-orca-build bash -euc '
+  -v "$ROOT:/repo" -w /repo "${ORCA_IMAGE:-pandy-orca-build}" bash -euc '
     export PATH=/repo/engine/orca:$PATH
     export CC=clang-18 CXX=clang++-18
     extra=()
@@ -17,13 +20,19 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" \
       extra+=(-DCMAKE_TOOLCHAIN_FILE=/repo/engine/orca/toolchain-aarch64.cmake
         -DPKG_CONFIG_EXECUTABLE=/repo/engine/tools/pkg-config-arm64)
     fi
-    B=build/orca/$ARCH/deps
-    cmake -S third_party/orcaslicer/deps -B "$B" -G Ninja \
-      -DDESTDIR=/repo/$B/destdir -DDEP_DOWNLOAD_DIR=/repo/build/orca/downloads \
+    B=/repo/build/orca/$ARCH/deps
+    # Configure from the build folder. Upstream asks git, from the current folder, whether this is a repository and
+    # writes its patch commands to match; the patches themselves are applied below GIT_CEILING_DIRECTORIES, where
+    # there is none. From /repo a normal clone answers yes (a ceiling never hides the current folder) and a worktree no.
+    mkdir -p "$B" && cd "$B"
+    cmake -S /repo/third_party/orcaslicer/deps -B "$B" -G Ninja \
+      -DDESTDIR=$B/destdir -DDEP_DOWNLOAD_DIR=/repo/build/orca/downloads \
       -DSLIC3R_CAD=OFF "${extra[@]}"
-    targets=$(ninja -C "$B" -t targets all | cut -d: -f1 | grep -E "^dep_(Boost|TBB|Cereal|Draco|NLopt|libnoise|OpenVDB|OpenCV|Eigen|CGAL|Qhull|OCCT|Assimp|GMP|MPFR|PNG|ZLIB|FREETYPE|OpenSSL|CURL|JPEG|wxWidgets)$")
+    targets=$(ninja -C "$B" -t targets all | cut -d: -f1 | grep -E "^dep_(Boost|TBB|Cereal|Draco|NLopt|libnoise|OpenVDB|OpenCV|Eigen|CGAL|Qhull|OCCT|Assimp|GMP|MPFR|PNG|ZLIB|FREETYPE|OpenSSL|CURL|JPEG|EXPAT|wxWidgets)$")
     if [[ $ARCH == aarch64 ]]; then
       targets=$(printf "%s\n" "$targets" | grep -Ev "^dep_(OpenSSL|CURL)$")
     fi
     cmake --build "$B" -j 1 --target $targets
   '
+"$ROOT/engine/tools/check-nlopt.sh" "$ROOT/build/orca/$ARCH/deps"
+if [ "$ARCH" = x86_64 ]; then "$ROOT/engine/tools/check-wxwidgets.sh" "$ROOT/build/orca/$ARCH/deps"; fi

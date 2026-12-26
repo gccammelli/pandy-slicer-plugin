@@ -5,7 +5,7 @@
 > effective output settings, and invalidates the old caches. Only results regenerated with format 3 apply.
 
 The claim the Pandy Slicer plugin makes, and these tests check: **for the same plate and settings, the engine writes the same
-G-code as the official Bambu Studio 02.08.02.61, byte for byte**, on every Bambu printer and for every print setting.
+G-code as the official Bambu Studio 02.09.02.65, byte for byte**, on every Bambu printer and for every print setting.
 
 ## What is compared
 
@@ -16,7 +16,8 @@ G-code as the official Bambu Studio 02.08.02.61, byte for byte**, on every Bambu
   ships (`engine/package-android.sh`).
 * **Inputs**: every case is a plain 3MF of generated models or the reference's bundled Benchy (`pandy_equiv/models.py`),
   plus complete system presets resolved through their inheritance and includes, with the case's changes applied, and the command line
-  `--load-settings machine.json;process.json --load-filaments … --slice 0 --export-3mf out.gcode.3mf model.3mf`.
+  `--load-settings machine.json;process.json --load-filaments … --arrange 0 --wipe-tower-x=… --wipe-tower-y=… --slice 0 --export-3mf out.gcode.3mf model.3mf`.
+  Since input format 4 the plate is sliced as placed; before, the slicer rearranged it first.
   The app builds slice jobs the same way (`shared/…/slicer/Job.kt`).
 * **Verdict**: every `Metadata/plate_N.gcode` must be byte-identical for a byte-identical pass. Nothing in the G-code is normalised. A case
   where the reference refuses the settings passes only if the candidate refuses them with the same return code.
@@ -30,7 +31,8 @@ G-code as the official Bambu Studio 02.08.02.61, byte for byte**, on every Bambu
 
 ### Matrix tiers and limits
 
-Fuzzy skin is excluded from the matrix because its surface texture is intentionally random. Saved fuzzy-skin
+Fuzzy skin is excluded from the matrix because its surface texture is intentionally random; the `smoke` suites compare it
+with the random numbers fixed (see Determinism). Saved fuzzy-skin
 outputs and the optional texture diagnostic remain available; the general smoke suite still exercises this setting.
 
 Light green requires all model features and extrusion amounts to stay within observed official variation; support paths
@@ -77,9 +79,10 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 
 | Suite | Cases | What |
 |---|---|---|
-| `smoke` | 26 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two filaments, H2D two nozzles |
+| `smoke` | 31 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two filaments, H2D two nozzles |
+| `smoke-stable` | 31 | the `smoke` cases with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
-| `sweep` | 897 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
+| `sweep` | 1001 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |
 
 ## Determinism (read this before reading a report)
@@ -97,8 +100,9 @@ input. The tests therefore:
 3. for those cases, accept a candidate output only if it equals one of the reference outputs seen (`--ref-runs N`
    collects N reference outputs per case).
 
-The engine runs Bambu Studio's code unchanged, so it inherits this variation rather than adding to it: a case the
-reference reproduces must be reproduced by the engine exactly.
+The engine runs Bambu Studio's code unchanged, so it inherits this variation rather than adding to it. A few official
+runs don't show all of it: two cases whose first 20 official runs all repeated each other gave an engine output that
+the official build produced only 4 times in 150 more.
 
 `distribution.py` makes the comparison directly: it slices one case N times with each and compares the sets of
 outputs. **Historical fallback-profile result, not evidence for the named presets:** the first result (A1 mini, feature plate, N = 20, x86-64 engine) was that the official build gave 11 distinct outputs,
@@ -111,6 +115,43 @@ Built without them (`engine/toolchains/aarch64-linux-gnu.cmake`), 19 of the phon
 an output of the official build, sharing 5 variants with it.
 
 ### What we know about the cause
+
+**The variation comes from floating-shell detection.** Measured on 02.09.02.65 with the x86-64 engine, 10 engine runs
+and 20 official runs of each smoke case:
+
+* With default settings 29 of the 30 cases other than fuzzy skin (then without fixed numbers) matched an official output at least once in 10 runs,
+  and the last one (five objects) in 11 of 40 more. Fuzzy skin is random and never matched, nor did the official build
+  match itself. An engine run matched one of the official runs less often than an official run matched another one: 74%
+  against 79% (p = 0.07). Which variant comes up depends on memory contents, so two builds needn't favour the same ones.
+* The runs that matched nothing, on either side, had the same temperatures, tool changes, start and end G-code and
+  settings. The paths of "Floating vertical shell" differed, and with them the order in which a layer's features and
+  objects are printed, speeds, fan and estimates.
+* With `detect_floating_vertical_shell` off, all 30 cases were byte-identical in 5 runs out of 5, and the official
+  build gave one output per case. That is the `smoke-stable` suite: use it to decide whether an engine is right.
+* The arm64 engine on a phone (OnePlus 3) gives the same picture: identical with that detection off, and with it on, every
+  miss differs in those paths and what follows from them. It hits an official output less often, 72% against 81% (five
+  objects left out), so it favours other variants than the official build does.
+
+That detection reads memory it has already freed ([the investigation](../docs/equivalence/floating-shell-memory.md)); the
+code is unchanged in 02.09.02.65.
+
+**Fuzzy skin is random on purpose.** Upstream moves the outer wall by numbers from a generator that it seeds once from
+`std::random_device` (`FuzzySkin.cpp`). The case with fuzzy skin therefore runs three times, with seeds 1, 2 and 3, and
+the programs in `pandy_equiv/fixed_random/` give both sides that number and change nothing else. With each seed the G-code
+must be the same byte for byte. With another seed the outer walls must differ, on both sides, so the numbers arrive and do move the wall. Both
+programs write the seed they gave to a file, and a slice in which it wasn't used exactly once fails.
+
+The phone's engine gets the number another way than the PC builds, because it is linked statically: no library can be loaded
+into it, and its file isn't changed. `fixed_random.c` is a library that answers for `std::random_device` in the official build and
+the PC engine. `trace_random.c` runs the phone's engine, emulated or on a phone, and answers the one `getrandom()` call for 4
+bytes that `std::random_device` makes there, before the kernel would. None of this is in the app.
+
+**A prime tower varies too, on some printers.** None of the cases prints one yet: in "two filaments" both objects use the
+first. Tried on 02.09.02.65 with a cube and a cylinder of one filament each and that detection off, 6 official and 6
+engine runs per printer: on the H2D all were byte-identical, but on the X2D the official build gave 4 outputs and on the
+H3C 5. The engine gave some of the same ones. On the X2D only lines of the tower differ: where the nozzle enters it, and
+the travel after that. On the H3C a few lines of the bridge and the top surface follow. Such a plate can't go into
+`smoke-stable` for those two printers.
 
 Slicing is single-threaded when pinned to one CPU (the only other thread starts at exit), and the variation stays
 with the clock frozen, `getrandom` and `std::random_device` fixed, ASLR off, a fixed hostname and fixed file dates.
@@ -127,9 +168,12 @@ These are upstream bugs; the engine keeps them, so it behaves as the official bu
 ## Run
 
 ```
-sudo docker build -t pandy-studio-reference:02.08.02.61 ../pandy-slicer/pandy_slicer
+# pandy-slicer's Dockerfile pins the official release: use the checkout (its main) that has this version.
+sudo docker build -t pandy-studio-reference:02.09.02.65 ../pandy-slicer/pandy_slicer
 python3 run.py profiles
 python3 run.py check --suite smoke --candidate x86_64
+# The arm64 engine, emulated: /usr/bin/qemu-aarch64-static, or the file PANDY_QEMU names.
+PANDY_QEMU=/path/to/qemu-aarch64-static python3 run.py check --suite smoke-stable --candidate aarch64
 python3 run.py check --suite benchy --candidate device:SERIAL --package ../build/aarch64/package --ref-runs 5
 python3 run.py check --suite sweep --candidate device:SERIAL --package ../build/aarch64/package
 ```

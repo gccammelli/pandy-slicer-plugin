@@ -17,11 +17,14 @@ import kotlin.math.min
  * noticing an object that isn't on it ([check]).
  */
 object Placement {
-    /** Both engines' own place for the tower's front left corner (wipe_tower_x and wipe_tower_y in PrintConfig.cpp). */
-    private const val TOWER_X = 15
-    private const val TOWER_Y = 220
-    /** The room that place leaves behind it on a 256 mm plate; shallower plates keep as much. */
-    private const val TOWER_ROOM = 256 - TOWER_Y
+    /**
+     * How far the tower's front left corner stands from the left and back edge: as far as both engines' own place (X 15,
+     * Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. Brim and ribs reach up to 3.2 mm
+     * further left and forward, and with one or two filaments the whole tower ends at most 25 mm behind this corner. Both
+     * engines refuse a tower that is off the plate.
+     */
+    private const val TOWER_LEFT = 15
+    private const val TOWER_BACK = 36
     /** What both engines call the tower in plate_N.json, next to the objects. */
     private const val TOWER_NAME = "wipe_tower"
     private const val TOWER_ID = 1000
@@ -34,8 +37,9 @@ object Placement {
         tower(printer).let { if (it == null) emptyList() else listOf("--wipe-tower-x=${it.first}", "--wipe-tower-y=${it.second}") }
 
     /**
-     * Where the prime tower goes, if the plate needs one: the engines' own place, moved onto plates it isn't on (the
-     * A1 mini's) and into the part every nozzle reaches (the H2D's and X2D's right nozzle doesn't reach the left edge).
+     * Where the prime tower goes, if the plate needs one: the back left corner of the part every nozzle reaches (the
+     * H2D's and X2D's right nozzle doesn't reach the left edge). The engines' own place is off the A1 mini's plate, and
+     * nearer the middle of a 320 mm deep one, where the objects are.
      * It goes on the command line because OrcaSlicer ignores it in a process preset. Null when the preset has no plate.
      */
     fun tower(printer: Preset?): Pair<Int, Int>? {
@@ -44,7 +48,7 @@ object Placement {
             .mapNotNull { area(Setting.Many(it.split(','))) }.fold(plate) { a, b ->
                 Area(max(a.minX, b.minX), max(a.minY, b.minY), min(a.maxX, b.maxX), min(a.maxY, b.maxY))
             }
-        return max(TOWER_X, ceil(reached.minX + TOWER_X).toInt()) to min(TOWER_Y, floor(reached.maxY - TOWER_ROOM).toInt())
+        return ceil(reached.minX + TOWER_LEFT).toInt() to floor(reached.maxY - TOWER_BACK).toInt()
     }
 
     private class Area(val minX: Double, val minY: Double, val maxX: Double, val maxY: Double)

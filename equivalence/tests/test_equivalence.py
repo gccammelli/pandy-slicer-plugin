@@ -121,10 +121,13 @@ class EquivalenceTests(unittest.TestCase):
         square = lambda x, y: ['0x0', f'{x}x0', f'{x}x{y}', f'0x{y}']
         dual = ['0x0,325x0,325x320,0x320', '25x0,350x0,350x320,25x320']
         for machine, tower in ((dict(printable_area=square(256, 256)), (15, 220)), (dict(printable_area=square(180, 180)), (15, 144)),
-                               (dict(printable_area=square(330, 320)), (15, 220)),
-                               (dict(printable_area=square(350, 320), extruder_printable_area=dual), (40, 220)),
+                               (dict(printable_area=square(330, 320)), (15, 284)),
+                               (dict(printable_area=square(350, 320), extruder_printable_area=dual), (40, 284)),
                                (dict(printable_area=square(256, 256), extruder_printable_area=['20.5x0,256x0,256x256,20.5x256']), (36, 220))):
             self.assertEqual(['--arrange', '0', f'--wipe-tower-x={tower[0]}', f'--wipe-tower-y={tower[1]}'], cases.placement_arguments(machine))
+        for unreadable in ({}, dict(printable_area=[]), dict(printable_area=['0x0', '256x0']), dict(printable_area=['0x0', 'a', '256x256'])):
+            self.assertEqual(['--arrange', '0'], cases.placement_arguments(unreadable))
+        self.assertIn('--wipe-tower-x=15', cases.placement_arguments(dict(printable_area=square(256, 256), extruder_printable_area=['', '0x0'])))
 
     def test_layouts_are_printable_without_rearranging(self):
         def boxes(plate):

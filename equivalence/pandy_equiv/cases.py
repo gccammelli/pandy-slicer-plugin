@@ -202,19 +202,25 @@ def random_cases(seed: int, count: int, printer=None, per_case=12):
 
 
 def _area(outline):
-    """(min x, min y, max x, max y) of an outline such as ["0x0", "256x0", "256x256", "0x256"]."""
-    points = [tuple(float(v) for v in p.strip().split("x")) for p in outline]
+    """(min x, min y, max x, max y) of an outline such as ["0x0", "256x0", "256x256", "0x256"], or None if it isn't one."""
+    try:
+        points = [(float(x), float(y)) for x, y in (p.strip().split("x") for p in outline)]
+    except ValueError:
+        return None
+    if len(points) < 3:
+        return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return min(xs), min(ys), max(xs), max(ys)
 
 
 def placement_arguments(machine: dict) -> list:
     """The app's Placement.arguments(): no rearranging, and a place for the prime tower on the printer's plate."""
-    if "printable_area" not in machine:
+    plate = _area(machine.get("printable_area") or [])
+    if not plate:
         return ["--arrange", "0"]
-    areas = [_area(machine["printable_area"])] + [_area(a.split(",")) for a in machine.get("extruder_printable_area") or []]
+    areas = [plate] + [a for a in (_area(o.split(",")) for o in machine.get("extruder_printable_area") or []) if a]
     left, back = max(a[0] for a in areas), min(a[3] for a in areas)
-    return ["--arrange", "0", f"--wipe-tower-x={max(15, math.ceil(left + 15))}", f"--wipe-tower-y={min(220, math.floor(back - 36))}"]
+    return ["--arrange", "0", f"--wipe-tower-x={math.ceil(left + 15)}", f"--wipe-tower-y={math.floor(back - 36)}"]
 
 
 def materialise(case: dict, d: Path) -> list:
@@ -223,7 +229,7 @@ def materialise(case: dict, d: Path) -> list:
     if BLOCKED_OPTIONS.intersection(case["process_overrides"]) or BLOCKED_OPTIONS.intersection(case["filament_overrides"]):
         raise ValueError("The case contains an option blocked by the app")
     resolved = resolved_profiles(case)
-    left, front, right, back = _area(resolved["machine"].get("printable_area", ["0x0", "256x0", "256x256", "0x256"]))
+    left, front, right, back = _area(resolved["machine"].get("printable_area") or []) or (0, 0, 256, 256)
     dx, dy = (left + right) / 2 - CENTRE[0], (front + back) / 2 - CENTRE[1]
     objs = []
     for i, o in enumerate(case["objects"]):

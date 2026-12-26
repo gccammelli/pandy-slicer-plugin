@@ -2,7 +2,11 @@ package io.github.gccammelli.pandystudio.slicer
 
 import java.util.zip.ZipInputStream
 
-/** Counts the objects standing on an editor plate, without unpacking its model into memory: it can be hundreds of MB. */
+/**
+ * Counts the objects standing on an editor plate, without unpacking its model into memory: it can be hundreds of MB.
+ * Only for the plain 3MF Pandy's editor writes (ThreeMf.writePlain). Projects by others, which server mode slices, may
+ * have comments or items that aren't to be printed, and never come here.
+ */
 object PlacedObjects {
     private const val MODEL = "3D/3dmodel.model"
     /** A build item's tag. Nothing else in Pandy's plain 3MF can hold it: names are escaped. */

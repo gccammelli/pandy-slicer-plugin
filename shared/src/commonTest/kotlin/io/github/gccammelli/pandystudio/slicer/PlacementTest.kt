@@ -20,8 +20,8 @@ class PlacementTest {
     @Test fun theTowerStaysOnThePlateWhereEveryNozzleReaches() {
         assertEquals(15 to 220, Placement.tower(x1))
         assertEquals(15 to 144, Placement.tower(printer(square(180))), "A1 mini")
-        assertEquals(15 to 220, Placement.tower(printer(square(330, 320))), "A2L: a bigger plate keeps the engines' place")
-        assertEquals(40 to 220, Placement.tower(printer(square(350, 320),
+        assertEquals(15 to 284, Placement.tower(printer(square(330, 320))), "A2L")
+        assertEquals(40 to 284, Placement.tower(printer(square(350, 320),
             "extruder_printable_area" to listOf("0x0,325x0,325x320,0x320", "25x0,350x0,350x320,25x320"))), "H2D")
         assertEquals(36 to 220, Placement.tower(printer(square(256),
             "extruder_printable_area" to listOf("0x0,256x0,256x256,0x256", "20.5x0,256x0,256x256,20.5x256"))), "X2D")

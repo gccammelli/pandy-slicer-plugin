@@ -430,7 +430,7 @@ class ParityTest(unittest.TestCase):
         """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
         calls = []
 
-        def fake(*command, cwd=None, env=None):
+        def fake(*command, cwd=None):
             if "run.py" not in command:
                 return subprocess.CompletedProcess(command, 0)
             suite, name = command[command.index("--suite") + 1], command[command.index("--name") + 1]
@@ -453,22 +453,87 @@ class ParityTest(unittest.TestCase):
         self.root = Path(folder.name)
 
     def test_one_match_in_ten_runs_is_enough(self):
-        cases, _, extra, calls = self.comparisons({"a": lambda n: True, "b": lambda n: n == 9})
+        cases, extra, calls = self.comparisons({"a": lambda n: True, "b": lambda n: n == 9})
         self.assertEqual((5, {"a": "same", "b": "same"}), (extra["stable_runs"], extra["stable"]))
         self.assertEqual({"a": "same", "b": "same"}, extra["arm"])
-        self.assertEqual("differs", self.comparisons({"a": lambda n: True}, "arm rounds differently", arm="FAIL")[2]["arm"]["a"])
+        self.assertEqual("differs", self.comparisons({"a": lambda n: True}, "arm rounds differently", arm="FAIL")[1]["arm"]["a"])
         self.assertEqual(5, extra["arm_runs"])
         self.assertEqual({"a": "same", "b": "differs"}, comparing.every_time([{"cases": {"a": "same", "b": "same"}}, {"cases": {"a": "same", "b": "differs"}}]))
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):
         never = {"a": lambda n: True, "b": lambda n: False}
-        cases, _, extra, calls = self.comparisons(never)
+        cases, extra, calls = self.comparisons(never)
         self.assertEqual(("differs", 50, "case:b"), (cases["b"], len(calls), calls[-1]))
         self.assertEqual(50, extra["counts"]["b"]["differs"])
-        self.assertEqual([], self.comparisons(never)[3], "the same engine can't be tried again")
-        self.assertEqual(50, len(self.comparisons(never, "another engine")[3]))
-        self.assertEqual(50, len(self.comparisons(never, made_by="other rules")[3]), "runs judged by older code don't count")
+        self.assertEqual([], self.comparisons(never)[2], "the same engine can't be tried again")
+        self.assertEqual(50, len(self.comparisons(never, "another engine")[2]))
+        self.assertEqual(50, len(self.comparisons(never, made_by="other rules")[2]), "runs judged by older code don't count")
+
+    def test_a_failure_after_a_good_start_stays(self):
+        fine = {"a": lambda n: True}
+        self.assertEqual("failed", self.comparisons({"a": lambda n: n != 3}, unsafe=["a"])[0]["a"])
+        cases, extra, calls = self.comparisons(fine)
+        self.assertEqual(("failed", 1, []), (cases["a"], extra["counts"]["a"]["failed"], calls), "ten runs were counted: no more are made, and one that failed is enough")
+        self.assertEqual("differs", self.comparisons(fine, "other inputs", arm="FAIL")[1]["arm"]["a"])
+        self.assertEqual("differs", self.comparisons(fine, "other inputs")[1]["arm"]["a"])
+
+    def results(self, versions):
+        """comparing.results() for Bambu Studio in a shell whose new files are private, with [versions] in the first plates."""
+        for path in ("build/aarch64/package/resources/a.json", "build/aarch64/package/bin/pandy-engine", "build/x86_64/engine/pandy-engine"):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(path)
+            (self.root / path).chmod(0o755)
+        seen = []
+
+        def slices_as(build):
+            package = self.root / "build/x86_64/package"
+            seen.append((build, [f"{(package / p).stat().st_mode & 0o777:o}" for p in ("", "bin", "bin/pandy-engine", "resources/..")]))
+            return versions[build]
+
+        before = os.umask(0o077)
+        try:
+            with mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", upstream=mock.Mock(), settings_are_the_sources=mock.Mock(), build=mock.Mock(), must=mock.Mock(), shipped=lambda _: "s", slices_as=slices_as,
+                                     run=mock.Mock(side_effect=AssertionError("compared"))), mock.patch.multiple(gate, engine_digest=lambda *_: "i", engine_versions=lambda _: {"bambu": "1.2"}), mock.patch.dict(os.environ):
+                comparing.results("bambu", "c", "m")
+        finally:
+            os.umask(before)
+            self.seen = seen
+
+    def test_the_containers_can_read_what_a_private_shell_makes(self):
+        with self.assertRaisesRegex(AssertionError, "compared"):
+            self.results(dict.fromkeys(("reference", "x86_64", "aarch64"), "1.2"))
+        self.assertEqual([(build, ["755"] * 4) for build in ("reference", "x86_64", "aarch64")], self.seen)
+
+    def test_an_engine_that_doesnt_start_leaves_no_record(self):
+        for broken in ("reference", "x86_64", "aarch64"):
+            for version in ("unknown", "1.1"):
+                with self.subTest(broken, version=version), self.assertRaisesRegex(SystemExit, f"{broken}: .*{version}, not 1.2"):
+                    self.results({**dict.fromkeys(("reference", "x86_64", "aarch64"), "1.2"), broken: version})
+                self.assertFalse((self.root / "state").exists())
+
+    def test_the_first_plate_is_in_no_suite_and_sliced_like_the_others(self):
+        with mock.patch.object(sys, "path", [str(HERE.parents[1] / "equivalence"), *sys.path]):
+            from pandy_equiv import cases, runners
+            sliced = []
+            with mock.patch.object(comparing, "ROOT", self.root), mock.patch.object(cases, "resolved_profiles", return_value={}), \
+                    mock.patch.object(cases, "materialise", side_effect=lambda case, folder: [case["id"]]), \
+                    mock.patch.object(runners.Reference, "run", lambda *a, **k: sliced.append(("official", a[2], k))), \
+                    mock.patch.object(runners.Engine, "run", lambda engine, *a, **k: sliced.append((engine.name, a[1], k))):
+                self.assertEqual(["unknown"] * 3, [comparing.slices_as(build) for build in ("reference", "x86_64", "aarch64")])
+                suites = {c["id"] for c in cases.smoke() + cases.smoke_stable()}
+        self.assertEqual(["official", "engine-x86_64", "engine-aarch64-qemu"], [name for name, *_ in sliced])
+        self.assertFalse(suites & {args[0] for _, args, _ in sliced})
+        self.assertEqual([{}] * 3, [k for *_, k in sliced])
+
+    def test_the_phone_test_builds_readable_files_too(self):
+        before = os.umask(0o077)
+        try:
+            with mock.patch.multiple(on_phone, build=mock.Mock(), must=lambda *_: Path(self.root, "made").mkdir(exist_ok=True)):
+                on_phone.build_test_app()
+        finally:
+            os.umask(before)
+        self.assertEqual(0o755, (self.root / "made").stat().st_mode & 0o777)
 
     def test_unsafe_gcode_is_no_mere_difference(self):
         self.assertEqual("failed", self.comparisons({"a": lambda n: n > 0}, unsafe=["a"])[0]["a"])

@@ -45,8 +45,8 @@ class OrcaJobTest {
         // By object too: a single object is sliced that way.
         for (settings in listOf(arrayOf("timelapse_type" to "1"), arrayOf("timelapse_type" to "1", "print_sequence" to "by object"))) {
             val (own, sent) = timelapse(*settings)
-            assertEquals("G1 Z{layer_z} F1200", sent.removePrefix(own.trimEnd()).substringBefore(';').trim(), settings.toList().toString())
-            assertTrue(sent.lastIndexOf("\nG1 Z{layer_z}") > sent.lastIndexOf("\nM623"), "after the block")
+            assertEquals("G1 Z{layer_z + 0.4} F1200", sent.removePrefix(own.trimEnd()).substringBefore(';').trim(), settings.toList().toString())
+            assertTrue(sent.lastIndexOf("\nG1 Z{layer_z + 0.4}") > sent.lastIndexOf("\nM623"), "after the block")
         }
     }
 

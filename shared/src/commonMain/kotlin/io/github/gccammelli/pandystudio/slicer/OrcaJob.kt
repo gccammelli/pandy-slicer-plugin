@@ -25,19 +25,19 @@ object OrcaJob {
     private fun preset(bytes: ByteArray) = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
 
     /**
-     * The printer's time-lapse G-code with the layer's height named once more behind it, for a smooth time-lapse.
+     * The printer's time-lapse G-code with a move to just above the layer behind it, for a smooth time-lapse.
      *
      * On the P1 and X1 printers that G-code moves to the layer's height inside a block the printer skips when it doesn't
      * record. Orca takes the height from there as reached (GCode::generate_timelapse_gcode) and doesn't name it again, so
-     * without a Z hop the whole print would stay at the first layer's height. Where the block ran, the added move does
-     * nothing. By object, Orca slices a smooth time-lapse only with a single object, so no next object starts below a
-     * finished one.
+     * without a Z hop the whole print would stay at the first layer's height. The added move ends above the layer, so Orca
+     * travels to the next place first and then names the layer's height itself, as it does for other printers. By object,
+     * Orca slices a smooth time-lapse only with a single object, so no next object starts below a finished one.
      */
     private fun timelapseHeight(machine: Map<String, JsonElement>, process: JsonObject): Map<String, JsonElement> {
         val gcode = (machine[TIMELAPSE] as? JsonPrimitive)?.contentOrNull ?: return emptyMap()
         val type = (process["timelapse_type"] as? JsonPrimitive)?.contentOrNull
         if (type != "1" || !LAYER_MOVE.containsMatchIn(gcode)) return emptyMap()
-        return mapOf(TIMELAPSE to JsonPrimitive(gcode.trimEnd() + "\nG1 Z{layer_z} F1200 ; also where the time-lapse is skipped\n"))
+        return mapOf(TIMELAPSE to JsonPrimitive(gcode.trimEnd() + "\nG1 Z{layer_z + 0.4} F1200 ; also where the time-lapse is skipped\n"))
     }
 
     private const val TIMELAPSE = "time_lapse_gcode"

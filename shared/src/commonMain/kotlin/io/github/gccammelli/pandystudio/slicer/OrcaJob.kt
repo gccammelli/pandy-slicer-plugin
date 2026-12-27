@@ -2,6 +2,7 @@ package io.github.gccammelli.pandystudio.slicer
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -10,12 +11,38 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** Orca resolves inherited CLI presets through its user-preset registry. */
 object OrcaJob {
-    fun files(job: SliceJob, library: PresetLibrary): Map<String, ByteArray> = job.resolvedFiles(library).mapValues { (name, bytes) ->
-        if (!name.endsWith(".json")) bytes else {
-            val preset = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            JsonObject(preset + ("version" to JsonPrimitive(EngineKind.ORCA.version))).toString().encodeToByteArray()
+    fun files(job: SliceJob, library: PresetLibrary): Map<String, ByteArray> {
+        val files = job.resolvedFiles(library)
+        val process = preset(files.getValue("process.json"))
+        return files.mapValues { (name, bytes) ->
+            if (!name.endsWith(".json")) bytes else {
+                val preset = preset(bytes) + ("version" to JsonPrimitive(EngineKind.ORCA.version))
+                JsonObject(if (name == "machine.json") preset + timelapseHeight(preset, process) else preset).toString().encodeToByteArray()
+            }
         }
     }
+
+    private fun preset(bytes: ByteArray) = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+
+    /**
+     * The printer's time-lapse G-code with a move to just above the layer behind it, for a smooth time-lapse.
+     *
+     * On the P1 and X1 printers that G-code moves to the layer's height inside a block the printer skips when it doesn't
+     * record. Orca takes the height from there as reached (GCode::generate_timelapse_gcode) and doesn't name it again, so
+     * without a Z hop the whole print would stay at the first layer's height. The added move ends above the layer, so Orca
+     * travels to the next place first and then names the layer's height itself, as it does for other printers. By object,
+     * Orca slices a smooth time-lapse only with a single object, so no next object starts below a finished one.
+     */
+    private fun timelapseHeight(machine: Map<String, JsonElement>, process: JsonObject): Map<String, JsonElement> {
+        val gcode = (machine[TIMELAPSE] as? JsonPrimitive)?.contentOrNull ?: return emptyMap()
+        val type = (process["timelapse_type"] as? JsonPrimitive)?.contentOrNull
+        if (type != "1" || !LAYER_MOVE.containsMatchIn(gcode)) return emptyMap()
+        return mapOf(TIMELAPSE to JsonPrimitive(gcode.trimEnd() + "\nG1 Z{layer_z + 0.4} F1200 ; also where the time-lapse is skipped\n"))
+    }
+
+    private const val TIMELAPSE = "time_lapse_gcode"
+    /** The move that ends at exactly the layer's height; other printers' G-code ends above it, and Orca then names the height itself. */
+    private val LAYER_MOVE = Regex("""(?m)^\s*G[0-3] .*\bZ\{layer_z\}""")
 
     /**
      * A slice counts only when Orca confirms the requested settings: a config value it replaced refuses the slice.

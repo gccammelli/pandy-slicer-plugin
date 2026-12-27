@@ -27,6 +27,38 @@ class OrcaJobTest {
         assertFalse("version" in Json.parseToJsonElement(job.resolvedFiles(library).getValue("machine.json").decodeToString()).jsonObject)
     }
 
+    /** The X1 Carbon's own G-code, sliced with [overrides]: the time-lapse G-code before and after. */
+    private fun timelapse(vararg overrides: Pair<String, String>, template: String? = null): Pair<String, String> {
+        val fixture = Json.parseToJsonElement(javaClass.classLoader!!.getResourceAsStream("orca-job-parity.json")!!
+            .bufferedReader().use { it.readText() }).jsonObject
+        val profiles = fixture.getValue("profiles").jsonObject
+        val library = PresetLibrary(ProfileSource { profiles[it]?.jsonPrimitive?.content })
+        val includes = library.includes("Bambu Lab X1 Carbon 0.4 nozzle").let { i -> template?.let { i + ("time_lapse_gcode" to Setting.One(it)) } ?: i }
+        val job = SliceJob(byteArrayOf(1), "Bambu Lab X1 Carbon 0.4 nozzle", "0.20mm Standard @BBL X1C", listOf("Bambu PLA Basic @BBL X1C"),
+            overrides.associate { (k, v) -> k to Setting.One(v) }, printerIncludes = includes)
+        fun gcode(files: Map<String, ByteArray>) = Json.parseToJsonElement(files.getValue("machine.json").decodeToString())
+            .jsonObject.getValue("time_lapse_gcode").jsonPrimitive.content
+        return gcode(job.resolvedFiles(library)) to gcode(OrcaJob.files(job, library))
+    }
+
+    @Test fun aSmoothTimelapseNamesTheHeightOutsideWhatThePrinterMaySkip() {
+        // By object too: a single object is sliced that way.
+        for (settings in listOf(arrayOf("timelapse_type" to "1"), arrayOf("timelapse_type" to "1", "print_sequence" to "by object"))) {
+            val (own, sent) = timelapse(*settings)
+            assertEquals("G1 Z{layer_z + 0.4} F1200", sent.removePrefix(own.trimEnd()).substringBefore(';').trim(), settings.toList().toString())
+            assertTrue(sent.lastIndexOf("\nG1 Z{layer_z + 0.4}") > sent.lastIndexOf("\nM623"), "after the block")
+        }
+    }
+
+    @Test fun otherTimelapsesKeepThePrintersOwnGcode() {
+        for (settings in listOf(emptyArray(), arrayOf("timelapse_type" to "0"))) {
+            val (own, sent) = timelapse(*settings); assertEquals(own, sent, settings.toList().toString())
+        }
+        // It ends above the layer, so Orca names the height itself.
+        val above = "M622 J1\nG1 Z{max_layer_z + 3.0} F1200\nM623"
+        assertEquals(above to above, timelapse("timelapse_type" to "1", template = above))
+    }
+
     @Test fun substitutedSettingsCannotBeAcceptedAsSuccessfulSlices() {
         assertTrue(OrcaJob.outcome("""{"return_code":0,"warnings":[]}""")!!.ok)
         assertFalse(OrcaJob.outcome("""{"return_code":0,"warnings":[{"class":"config_value_substituted"}]}""")!!.ok)

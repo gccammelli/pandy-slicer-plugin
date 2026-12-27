@@ -1,5 +1,6 @@
 package io.github.gccammelli.pandystudio.slicer
 
+import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
@@ -13,16 +14,20 @@ data class PlacedObjects(val count: Int, val height: Double?) {
     companion object {
         private const val MODEL = "3D/3dmodel.model"
 
+        /**
+         * Fails when the file is damaged before the plate's model or in it, or has none. Whatever else is wrong with it only
+         * leaves the height unknown: the engine says what it thinks of the file.
+         */
         fun read(model3mf: ByteArray): PlacedObjects = ZipInputStream(model3mf.inputStream()).use { zip ->
             val heights = ModelHeights()
             var readable = true
             var count: Int? = null
-            for (entry in generateSequence { zip.nextEntry }) {
+            while (true) {
+                val entry = try { zip.nextEntry } catch (e: Exception) { if (count == null) throw e; readable = false; null } ?: break
                 if (!entry.name.endsWith(".model")) continue
                 val items = ItemCounter(zip)
-                // A height that can't be read doesn't stop the slice, and the items are counted all the same.
                 if (readable) readable = runCatching { heights.read(entry.name, items) }.isSuccess
-                if (entry.name == MODEL && count == null) count = items.finish()
+                if (count == null) { val found = items.finish(); if (entry.name == MODEL) count = found }
             }
             requireNotNull(count) { "The model file has no plate." }
             require(count > 0) { "The plate has no objects." }
@@ -34,17 +39,24 @@ data class PlacedObjects(val count: Int, val height: Double?) {
     private class ItemCounter(private val source: InputStream) : InputStream() {
         private var count = 0
         private var matched = 0
+        private var damage: IOException? = null
         override fun read(): Int { val one = ByteArray(1); return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff }
         override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val n = source.read(b, off, len)
+            val n = try { source.read(b, off, len) } catch (e: IOException) { damage = e; throw e }
+            // Local copies: this runs for every byte of a model.
+            val item = ITEM; val start = item[0]; var matched = matched
             for (i in off until off + n) {
+                val c = b[i]
+                if (matched == 0) { if (c == start) matched = 1 }
                 // '<' only starts the tag, so a failed match can begin again only at this very byte.
-                matched = if (b[i] == ITEM[matched]) matched + 1 else if (b[i] == ITEM[0]) 1 else 0
-                if (matched == ITEM.size) { count++; matched = 0 }
+                else if (c == item[matched]) { if (++matched == item.size) { count++; matched = 0 } }
+                else matched = if (c == start) 1 else 0
             }
+            this.matched = matched
             return n
         }
-        fun finish(): Int { val rest = ByteArray(1 shl 16); while (read(rest, 0, rest.size) >= 0) { /* only counting */ }; return count }
+        /** Reads the rest and says how many there were. Fails if any of it was damaged, also what was read before. */
+        fun finish(): Int { damage?.let { throw it }; val rest = ByteArray(1 shl 16); while (read(rest, 0, rest.size) >= 0) { /* only counting */ }; return count }
 
         private companion object {
             /** A build item's tag. Nothing else in Pandy's plain 3MF can hold it: names are escaped. */
@@ -75,12 +87,12 @@ internal class ModelHeights {
         val xml = Tags(input)
         var model: Model? = null
         var shape: Shape? = null
-        while (xml.next()) when {
-            xml.isTag("vertex") -> { val s = requireNotNull(shape); for (axis in 0..2) { val v = xml.coordinates[axis]; require(v.isFinite()); if (v < s.min[axis]) s.min[axis] = v; if (v > s.max[axis]) s.max[axis] = v } }
-            xml.isTag("model") -> model = Model(UNITS.getValue(xml["unit"] ?: "millimeter")).also { models[name] = it }
-            xml.isTag("object") -> shape = Shape().also { requireNotNull(model).objects[requireNotNull(xml["id"])] = it }
-            xml.isTag("component") -> requireNotNull(shape).parts += part(name, xml)
-            xml.isTag("item") -> requireNotNull(model).items += part(name, xml)
+        while (xml.next()) when (xml.name) {
+            "vertex" -> { val s = requireNotNull(shape); for (axis in 0..2) { val v = xml.coordinates[axis]; require(v.isFinite()); if (v < s.min[axis]) s.min[axis] = v; if (v > s.max[axis]) s.max[axis] = v } }
+            "model" -> model = Model(UNITS.getValue(xml["unit"] ?: "millimeter")).also { models[name] = it }
+            "object" -> shape = Shape().also { requireNotNull(model).objects[requireNotNull(xml["id"])] = it }
+            "component" -> requireNotNull(shape).parts += part(name, xml)
+            "item" -> requireNotNull(model).items += part(name, xml)
         }
         requireNotNull(model)
     }
@@ -112,47 +124,76 @@ internal class ModelHeights {
         return shape.parts.fold(own) { highest, p -> maxOf(highest, top(p, model, inner, depth + 1)) }
     }
 
-    /** The start tags of an XML file, read byte by byte. It makes no objects for a vertex or a triangle: there can be millions. */
+    /**
+     * The start tags in [KNOWN] of an XML file. There can be millions of vertices and triangles, and a phone is slow at this:
+     * so no objects are made for them, and tags that don't matter are skipped without looking at their attributes.
+     */
     private class Tags(private val input: InputStream) {
         private val buffer = ByteArray(1 shl 16)
         private var size = 0
         private var at = 0
         private var text = ByteArray(256)
         private var length = 0
-        private var name = ""
         private val attributes = HashMap<String, String>()
+        /** The current tag, without its prefix. */
+        var name = ""
+            private set
         /** The x, y and z of a vertex. */
         val coordinates = DoubleArray(3)
 
-        fun isTag(tag: String) = name == tag
         operator fun get(attribute: String) = attributes[attribute]
 
-        private fun byte(): Int {
-            if (at == size) { size = input.read(buffer, 0, buffer.size); at = 0; if (size <= 0) { size = 0; return -1 } }
-            return buffer[at++].toInt()
-        }
-        private fun need(): Int = byte().also { require(it >= 0 || size > 0) { "The file ends too early." } }
+        /** Reads on when the buffer is used up. False at the end of the file. */
+        private fun more(): Boolean { if (at == size) { size = maxOf(0, input.read(buffer, 0, buffer.size)); at = 0 }; return size > 0 }
+        private fun need(): Int { require(more()) { "The file ends too early." }; return buffer[at++].toInt() }
         private fun isSpace(c: Int) = c == 32 || c == 10 || c == 13 || c == 9
         private fun add(c: Int) {
             if (length == text.size) { require(length < 1 shl 16) { "Too long." }; text = text.copyOf(length * 2) }
             text[length++] = c.toByte()
         }
 
-        /** Goes to the next start tag. False at the end of the file. */
+        /** Goes to the next start tag that matters. False at the end of the file. */
         fun next(): Boolean {
             while (true) {
-                var c = byte()
-                while (c != '<'.code) { if (c < 0 && size == 0) return false; c = byte() }
-                c = need()
+                if (!skipTo(LESS)) return false
+                var c = need()
                 when (c) {
                     '!'.code -> { skipDeclaration(); continue }
-                    '?'.code, '/'.code -> { while (c != '>'.code) c = need(); continue }
+                    '?'.code, '/'.code -> { require(skipTo(GREATER)); continue }
                 }
                 length = 0
                 while (!isSpace(c) && c != '>'.code && c != '/'.code) { require(c != '<'.code); add(c); c = need() }
-                name = known(':')
+                name = known() ?: run { skipTag(c); null } ?: continue
                 readAttributes(c)
                 return true
+            }
+        }
+
+        /** Moves past the next [wanted]; false if there is none. */
+        private fun skipTo(wanted: Byte): Boolean {
+            while (more()) {
+                val bytes = buffer; val end = size; var i = at
+                while (i < end) if (bytes[i++] == wanted) { at = i; return true }
+                at = end
+            }
+            return false
+        }
+
+        /** Moves past the end of a tag. A '>' inside quotes doesn't end it. */
+        private fun skipTag(first: Int) {
+            if (first == '>'.code) return
+            var quote: Byte = 0
+            while (true) {
+                require(more()) { "The file ends too early." }
+                val bytes = buffer; val end = size; var i = at
+                while (i < end) {
+                    val c = bytes[i++]
+                    if (quote != NONE) { if (c == quote) quote = NONE }
+                    else if (c == GREATER) { at = i; return }
+                    else if (c == DOUBLE || c == SINGLE) quote = c
+                    else require(c != LESS)
+                }
+                at = end
             }
         }
 
@@ -167,8 +208,8 @@ internal class ModelHeights {
         }
 
         private fun readAttributes(first: Int) {
-            attributes.clear(); coordinates.fill(Double.NaN)
-            val vertex = name == "vertex"; val skipped = name.isEmpty()
+            val vertex = name == "vertex"
+            if (vertex) coordinates.fill(Double.NaN) else attributes.clear()
             var c = first
             while (true) {
                 while (isSpace(c) || c == '/'.code) c = need()
@@ -178,23 +219,30 @@ internal class ModelHeights {
                 while (isSpace(c)) c = need()
                 require(c == '='.code)
                 val axis = if (vertex && length == 1) text[0] - 'x'.code.toByte() else -1
-                val key = if (vertex || skipped) "" else String(text, 0, length).substringAfterLast(':')
+                val key = if (vertex) "" else String(text, 0, length).substringAfterLast(':')
                 do c = need() while (isSpace(c))
                 require(c == '"'.code || c == '\''.code)
                 val quote = c
                 length = 0; c = need()
                 while (c != quote) { add(c); c = need() }
-                if (axis in 0..2) coordinates[axis] = decimal() else if (!vertex && !skipped) attributes[key] = String(text, 0, length)
+                if (axis in 0..2) coordinates[axis] = decimal() else if (!vertex) attributes[key] = String(text, 0, length)
                 c = need()
             }
         }
 
-        /** The name in [text] without its prefix if it is one of [KNOWN], else "". */
-        private fun known(prefixEnd: Char): String {
+        /** The name in [text] without its prefix if it is one of [KNOWN]. */
+        private fun known(): String? {
             var start = length
-            while (start > 0 && text[start - 1] != prefixEnd.code.toByte()) start--
-            for (k in KNOWN) if (k.length == length - start && k.indices.all { text[start + it] == k[it].code.toByte() }) return k
-            return ""
+            while (start > 0 && text[start - 1] != COLON) start--
+            var k = 0
+            while (k < KNOWN.size) {
+                val name = KNOWN[k++]
+                if (name.length != length - start) continue
+                var i = 0
+                while (i < name.length && text[start + i] == name[i].code.toByte()) i++
+                if (i == name.length) return name
+            }
+            return null
         }
 
         /** The number in [text]. Up to 15 digits with a plain decimal point are read here, anything else by the library. */
@@ -217,7 +265,13 @@ internal class ModelHeights {
     private companion object {
         val UP = doubleArrayOf(0.0, 0.0, 1.0, 0.0)
         val DOWN = doubleArrayOf(0.0, 0.0, -1.0, 0.0)
-        val KNOWN = listOf("vertex", "model", "object", "component", "item")
+        val KNOWN = arrayOf("vertex", "model", "object", "component", "item")
+        const val NONE: Byte = 0
+        const val LESS = '<'.code.toByte()
+        const val GREATER = '>'.code.toByte()
+        const val DOUBLE = '"'.code.toByte()
+        const val SINGLE = '\''.code.toByte()
+        const val COLON = ':'.code.toByte()
         val POWERS = DoubleArray(16).also { it[0] = 1.0; for (i in 1..15) it[i] = it[i - 1] * 10 }
         val UNITS = mapOf("millimeter" to 1.0, "micron" to 0.001, "centimeter" to 10.0, "meter" to 1000.0, "inch" to 25.4, "foot" to 304.8)
     }

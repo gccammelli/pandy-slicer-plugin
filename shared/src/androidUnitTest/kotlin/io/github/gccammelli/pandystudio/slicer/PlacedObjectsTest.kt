@@ -8,6 +8,7 @@ import io.github.gccammelli.pandystudio.model.Mesh
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class PlacedObjectsTest {
     private val mesh = Mesh(floatArrayOf(0f, 0f, 0f, 9f, 0f, 0f, 0f, 9f, 0f, 0f, 0f, 9f), intArrayOf(0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2))
@@ -90,5 +91,34 @@ class PlacedObjectsTest {
     @Test fun tagsAcrossReadBufferEdges() {
         for (pad in (1 shl 16) - 330..(1 shl 16) - 40 step 7)
             assertHeight(50.0, file("3D/3dmodel.model" to model(" ".repeat(pad) + mesh(1, 50) + "<build><item objectid=\"1\"/></build>")), "$pad")
+    }
+
+    @Test fun damageAfterThePlatesModelOnlyHidesTheHeight() {
+        val model = "3D/3dmodel.model" to model(mesh(1, 50) + "<build><item objectid=\"1\"/></build>")
+        val other = ByteArray(4000) { (it * 31 % 251).toByte() }
+        val good = file(model, "Metadata/other.model" to other, "Metadata/x.bin" to other)
+        fun find(name: String) = good.toString(Charsets.ISO_8859_1).indexOf(name)
+        assertEquals(1, PlacedObjects.read(good).count)
+        // Cut off in each of the entries behind the model, and one of them damaged.
+        for (cut in listOf(find("Metadata/other.model") + 100, find("Metadata/x.bin") + 100)) assertEquals(PlacedObjects(1, null), PlacedObjects.read(good.copyOf(cut)), "$cut")
+        for (name in listOf("Metadata/other.model", "Metadata/x.bin")) {
+            val damaged = good.copyOf(); for (i in 0..40) damaged[find(name) + name.length + 20 + i] = -1
+            assertEquals(PlacedObjects(1, null), PlacedObjects.read(damaged), name)
+        }
+    }
+
+    @Test fun damageInOrBeforeThePlatesModelFails() {
+        val plate = "3D/3dmodel.model" to model(mesh(1, 50) + "<build><item objectid=\"1\"/></build>")
+        val part = "3D/Objects/part.model" to model("<resources>${mesh(1, 2)}</resources>")
+        for ((name, file) in listOf("3D/3dmodel.model" to file(plate), "3D/Objects/part.model" to file(part, plate))) {
+            val at = file.toString(Charsets.ISO_8859_1).indexOf(name) + name.length
+            assertFailsWith<java.io.IOException>("cut off in $name") { PlacedObjects.read(file.copyOf(at + 60)) }
+            val damaged = file.copyOf(); for (i in 0..40) damaged[at + 20 + i] = -1
+            assertFailsWith<java.io.IOException>("damaged $name") { PlacedObjects.read(damaged) }
+            // The checksum stands behind the data, so it is only known when everything has been read.
+            val checksum = file.copyOf(); val behind = file.toString(Charsets.ISO_8859_1).indexOf("PK\u0007\u0008", at)
+            assertTrue(behind > 0); checksum[behind + 4] = (checksum[behind + 4] + 1).toByte()
+            assertFailsWith<java.io.IOException>("checksum of $name") { PlacedObjects.read(checksum) }
+        }
     }
 }

@@ -100,11 +100,17 @@ object Placement {
     }
 
     /**
-     * Whether a line of an engine's output is its refusal of the prime tower's place (sequential_print_clearance_valid and
-     * _make_wipe_tower in Print.cpp). "Too close to others" and "there may be collisions" are only warnings.
+     * Whether a line of the engine's output is its refusal of the prime tower's place (sequential_print_clearance_valid and
+     * _make_wipe_tower in Print.cpp): "Prime tower is partially outside the printable area, and it cannot be printed." Orca
+     * prints that by itself, Bambu Studio's log has it behind [VALIDATION]. "Too close to others" and "there may be
+     * collisions" are only warnings.
      */
-    fun refusesTower(line: String): Boolean = line.contains("prime tower", ignoreCase = true) &&
-        ("cannot be printed" in line || "collisions will be caused" in line)
+    fun refusesTower(kind: EngineKind, line: String): Boolean {
+        val reason = if (kind == EngineKind.BAMBU) line.substringAfter(VALIDATION, "") else line
+        return reason.startsWith("Prime tower is", ignoreCase = kind == EngineKind.BAMBU) &&
+            ("cannot be printed" in reason || "collisions will be caused" in reason)
+    }
+    private const val VALIDATION = "got error when validate: "
 
     /**
      * What to tell the user instead of the engine's own message, or null to keep that. The engines suggest moving the prime
@@ -114,21 +120,31 @@ object Placement {
     fun refusal(outcome: SliceOutcome?, place: Pair<Int, Int>?, tower: PrimeTower?, towerRefused: Boolean): String? {
         val printed = tower?.printed == true
         return when (outcome?.returnCode) {
-            BLOCKED_AREA -> if (towerRefused) TOWER_DOES_NOT_FIT else "Something is in a part of the plate that has to stay free, such as " +
+            BLOCKED_AREA -> if (towerRefused) doesNotFit(tower) else "Something is in a part of the plate that has to stay free, such as " +
                 "the front left corner on an X1 or P1. Move your objects away from it and slice again."
-            SLICING_ERROR -> if (towerRefused) TOWER_DOES_NOT_FIT else null
-            OUTSIDE -> "Something would be printed outside the area the printer can reach, or higher than it can print. " +
-                if (printed) "It can be the brim or supports of an object near the edge, an object as tall as the printer allows, or the prime tower, " +
-                    "which gets deeper the taller the print is. Move your objects away from the edge. If that doesn't help, make the print less tall, " +
-                    "or give the prime tower a smaller brim and shorter ribs."
-                else "It can be the brim or supports of an object near the edge, or an object as tall as the printer allows. Move your objects " +
-                    "away from the edge or make them less tall, and slice again."
+            SLICING_ERROR -> if (towerRefused) doesNotFit(tower) else null
+            OUTSIDE -> "Something would be printed outside the area the printer can reach, or higher than it can print. " + when {
+                !printed -> "It can be the brim or supports of an object near the edge, or an object as tall as the printer allows. Move your " +
+                    "objects away from the edge or make them less tall, and slice again."
+                tower.turned -> "It can be the prime tower, because it is turned: set its rotation angle to 0. Or it is the brim or supports of an " +
+                    "object near the edge, or an object as tall as the printer allows."
+                else -> "It can be the brim or supports of an object near the edge, an object as tall as the printer allows, or the prime tower. " +
+                    "Move your objects away from the edge. ${needsLess(tower)}"
+            }
             PATH_CONFLICT -> "Objects overlap on the plate. Move them apart and slice again." + if (!printed || place == null) "" else
                 " If they are apart, one may stand where the prime tower goes, from about X ${place.first} mm, Y ${place.second} mm at the back left of the plate: keep that corner free."
             else -> null
         }
     }
 
-    private const val TOWER_DOES_NOT_FIT = "The prime tower doesn't fit on the plate: it gets deeper the taller the print is. Make the print less " +
-        "tall, or give the prime tower a smaller brim and shorter ribs. With one filament, a traditional timelapse needs no tower."
+    private fun doesNotFit(tower: PrimeTower?): String = "The prime tower doesn't fit on the plate" + when {
+        tower?.turned == true -> ", because it is turned. Set its rotation angle to 0 and slice again."
+        tower?.filaments == 1 -> ". ${needsLess(tower)} With one filament, a traditional timelapse needs no tower."
+        else -> ". ${needsLess(tower)}"
+    }
+
+    private fun needsLess(tower: PrimeTower?): String =
+        if (tower != null && tower.filaments > 1) "The tower gets deeper the taller the print is, and the more each filament change purges. Make the " +
+            "print less tall, lower the filaments' prime volume, or give the tower a smaller brim and shorter ribs."
+        else "The tower gets deeper the taller the print is. Make the print less tall, or give the tower a smaller brim and shorter ribs."
 }

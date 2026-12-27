@@ -123,7 +123,7 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
                 runCatching {
                     p.inputStream.bufferedReader().forEachLine {
                         SliceWarnings.fromLog(it)?.let(logged::add)
-                        if (Placement.refusesTower(it)) towerRefused.set(true)
+                        if (Placement.refusesTower(kind, it)) towerRefused.set(true)
                         // Neither a full disk nor a caller that is gone may stop the warnings from being read.
                         runCatching { writer.write(it); writer.newLine() }
                         runCatching { onLog(it) }

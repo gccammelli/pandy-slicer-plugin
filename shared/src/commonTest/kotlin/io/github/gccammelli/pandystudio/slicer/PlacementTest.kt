@@ -86,13 +86,36 @@ class PlacementTest {
         assertTrue(refusal(-104, none)!!.let { "prime tower" !in it && "brim or supports of an object" in it })
     }
 
+    @Test fun theReasonFitsTheTower() {
+        fun reason(filaments: Int, vararg settings: Pair<String, String>, code: Int = -64) =
+            refusal(code, PrimeTower(filaments, 60.0) { (mapOf("enable_prime_tower" to "1") + settings)[it]?.let { v -> Setting.One(v) } }, towerRefused = true)!!
+        assertTrue(reason(2).let { "prime volume" in it && "timelapse" !in it })
+        assertTrue(reason(1, "timelapse_type" to "1").let { "prime volume" !in it && "timelapse" in it })
+        for (filaments in 1..2) assertTrue(reason(filaments, "timelapse_type" to "1", "wipe_tower_rotation_angle" to "45").let { "rotation angle to 0" in it && "taller" !in it })
+        assertTrue("rotation" !in reason(2, "wipe_tower_rotation_angle" to "0"))
+        // Bambu Studio only says that something is outside.
+        assertTrue("prime volume" in reason(2, code = -104) && "prime volume" !in reason(1, "timelapse_type" to "1", code = -104))
+        assertTrue("rotation angle to 0" in reason(2, "wipe_tower_rotation_angle" to "45", code = -104))
+    }
+
+    /** Lines of refused and of sliced plates, as the engines wrote them. */
     @Test fun onlyTheEnginesRefusalsOfTheTowerCount() {
-        for (line in listOf("Prime tower is partially outside the printable area, and it cannot be printed.",
-            "[error] got error when validate: Prime Tower is too close to exclusion area, and collisions will be caused.",
-            "Prime tower is too close to the clumping detection area, and collisions will be caused."))
-            assertTrue(Placement.refusesTower(line), line)
-        for (line in listOf("Prime tower is too close to others, and collisions may be caused.", "cube is too close to exclusion area, and collisions will be caused.",
-            "Prime tower is too close to an exclusion area. There may be collisions when printing.", "arrange wipe_tower: wp_brim_width 3"))
-            assertFalse(Placement.refusesTower(line), line)
+        val log = "[2026-12-27 16:09:54.372987] [0x00007e071aeda840] [error]   [BambuStudio.cpp:8031 run] "
+        for ((kind, line) in listOf(
+            EngineKind.ORCA to "Prime tower is partially outside the printable area, and it cannot be printed.",
+            EngineKind.ORCA to "Prime tower is too close to an exclusion area, and collisions will be caused.",
+            EngineKind.ORCA to "Prime tower is too close to the clumping detection area, and collisions will be caused.",
+            EngineKind.BAMBU to log + "got error when validate: Prime Tower is too close to exclusion area, and collisions will be caused.",
+            EngineKind.BAMBU to log + "got error when validate: Prime Tower is too close to clumping detection area, and collisions will be caused."))
+            assertTrue(Placement.refusesTower(kind, line), line)
+        for ((kind, line) in listOf(
+            EngineKind.ORCA to "[warning] got warnings: Prime tower is partially outside the printable area, and it cannot be printed.",
+            EngineKind.ORCA to "Prime tower is too close to others, and collisions may be caused.",
+            EngineKind.ORCA to "Prime tower is too close to an exclusion area. There may be collisions when printing.",
+            EngineKind.ORCA to "cube is too close to exclusion area, and collisions will be caused.",
+            EngineKind.BAMBU to log + "got warnings: Prime Tower is too close to others, and collisions may be caused.",
+            EngineKind.BAMBU to log + "got error when validate: cube is too close to exclusion area, and collisions will be caused.",
+            EngineKind.BAMBU to "Prime Tower is too close to exclusion area, and collisions will be caused."))
+            assertFalse(Placement.refusesTower(kind, line), line)
     }
 }

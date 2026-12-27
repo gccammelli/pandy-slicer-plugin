@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * [setting] gives a value of the job's process or printer preset with the user's changes, null for the engine's default.
  * [height] is the plate's highest point in mm above the bed without a raft, null when it isn't known.
  */
-class PrimeTower(private val filaments: Int, private val height: Double?, private val setting: (String) -> Setting?) {
+class PrimeTower(val filaments: Int, private val height: Double?, private val setting: (String) -> Setting?) {
     private fun number(vararg keys: String): Double? =
         keys.firstNotNullOfOrNull(setting)?.first?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
     private fun flag(default: Boolean, vararg keys: String): Boolean =
@@ -24,6 +24,9 @@ class PrimeTower(private val filaments: Int, private val height: Double?, privat
     val printed = flag(false, "enable_prime_tower") && (flag(false, "timelapse_type") ||
         flag(false, "enable_wrapping_detection") && (setting("wrapping_exclude_area") as? Setting.Many)?.values.orEmpty().size > 2 ||
         filaments > 1 && !flag(false, "spiral_mode"))
+
+    /** Whether the user turned it. Its place doesn't allow for that, so it may reach over the plate's edge at any height. */
+    val turned = (number("wipe_tower_rotation_angle") ?: 0.0) != 0.0
 
     /**
      * The tower is never taller than this. Unknown is as tall as the printer prints. A raft's layers are as high as the

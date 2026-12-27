@@ -3,6 +3,7 @@ package io.github.gccammelli.pandystudio.slicer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -18,18 +19,18 @@ class PlacementTest {
     }
 
     @Test fun theTowerStaysOnThePlateWhereEveryNozzleReaches() {
-        assertEquals(15 to 220, Placement.tower(x1))
-        assertEquals(15 to 144, Placement.tower(printer(square(180))), "A1 mini")
-        assertEquals(15 to 284, Placement.tower(printer(square(330, 320))), "A2L")
-        assertEquals(40 to 284, Placement.tower(printer(square(350, 320),
+        assertEquals(15 to 220, Placement.place(x1))
+        assertEquals(15 to 144, Placement.place(printer(square(180))), "A1 mini")
+        assertEquals(15 to 284, Placement.place(printer(square(330, 320))), "A2L")
+        assertEquals(40 to 284, Placement.place(printer(square(350, 320),
             "extruder_printable_area" to listOf("0x0,325x0,325x320,0x320", "25x0,350x0,350x320,25x320"))), "H2D")
-        assertEquals(36 to 220, Placement.tower(printer(square(256),
+        assertEquals(36 to 220, Placement.place(printer(square(256),
             "extruder_printable_area" to listOf("0x0,256x0,256x256,0x256", "20.5x0,256x0,256x256,20.5x256"))), "X2D")
     }
 
     @Test fun aPlateThatCannotBeReadGivesNoTowerPlace() {
         for (bad in listOf(emptyList(), listOf("0x0", "256x0"), listOf("0x0", "256x", "256x256"), listOf("0x0", "a", "256x256"), listOf("0x0", "1x2x3", "256x256")))
-            assertNull(Placement.tower(printer("printable_area" to bad)), "$bad")
+            assertNull(Placement.place(printer("printable_area" to bad)), "$bad")
     }
 
     private fun sliced(vararg objects: String) = mapOf("Metadata/plate_1.json" to """{"bbox_objects":[${objects.joinToString()}]}""".encodeToByteArray(),
@@ -53,17 +54,45 @@ class PlacementTest {
             assertFailsWith<IllegalStateException>(bad) { Placement.check(1, mapOf("Metadata/plate_1.json" to bad.encodeToByteArray())) }
     }
 
-    @Test fun overlappingObjectsAreExplainedWithoutATowerTheUserCannotMove() {
-        val conflict = SliceOutcome(-101, "G-code conflicts detected after slicing. … try moving the wipe tower …")
-        val message = Placement.refusal(conflict, printer(square(180)))!!
-        assertTrue("overlap" in message && "X 15 mm, Y 144 mm" in message, message)
-        assertTrue("prime tower" !in Placement.refusal(conflict, null)!!)
-        assertNull(Placement.refusal(SliceOutcome(-52, "Some objects are located over the boundary of the heated bed."), x1))
-        assertNull(Placement.refusal(null, x1))
+    private val printed = PrimeTower(1, 200.0) { if (it == "timelapse_type" || it == "enable_prime_tower") Setting.One("1") else null }
+    private val none = PrimeTower(1, 200.0) { null }
+    private fun refusal(code: Int, tower: PrimeTower? = printed, towerRefused: Boolean = false) =
+        Placement.refusal(SliceOutcome(code, "The engine's own words, with Bambu Studio in them."), 15 to 131, tower, towerRefused)
+
+    @Test fun overlappingObjectsAreExplainedWithTheTowersOwnPlace() {
+        val message = refusal(-101)!!
+        assertTrue("overlap" in message && "X 15 mm, Y 131 mm" in message, message)
+        assertTrue("prime tower" !in refusal(-101, none)!!)
+        assertTrue("prime tower" !in Placement.refusal(SliceOutcome(-101, ""), null, printed, false)!!)
+        assertNull(refusal(-52))
+        assertNull(Placement.refusal(null, 15 to 220, printed, true))
     }
 
     @Test fun anObjectInABlockedAreaIsExplained() {
-        val message = Placement.refusal(SliceOutcome(-64, "Object conflicts were detected. Please verify the slicing of all plates in Bambu Studio before uploading."), x1)!!
+        val message = refusal(-64)!!
         assertTrue("has to stay free" in message && "Bambu Studio" !in message, message)
+    }
+
+    @Test fun aTowerThatDoesNotFitIsNamed() {
+        for (code in listOf(-64, -100)) {
+            val message = refusal(code, towerRefused = true)!!
+            assertTrue("prime tower doesn't fit" in message && "Move" !in message, message)
+        }
+        assertNull(refusal(-100), "slicing also fails for many other reasons")
+    }
+
+    @Test fun somethingOffThePlateNamesTheTowerOnlyWhenThereIsOne() {
+        assertTrue(refusal(-104)!!.let { "prime tower" in it && "brim or supports of an object" in it && "as tall as the printer allows" in it })
+        assertTrue(refusal(-104, none)!!.let { "prime tower" !in it && "brim or supports of an object" in it })
+    }
+
+    @Test fun onlyTheEnginesRefusalsOfTheTowerCount() {
+        for (line in listOf("Prime tower is partially outside the printable area, and it cannot be printed.",
+            "[error] got error when validate: Prime Tower is too close to exclusion area, and collisions will be caused.",
+            "Prime tower is too close to the clumping detection area, and collisions will be caused."))
+            assertTrue(Placement.refusesTower(line), line)
+        for (line in listOf("Prime tower is too close to others, and collisions may be caused.", "cube is too close to exclusion area, and collisions will be caused.",
+            "Prime tower is too close to an exclusion area. There may be collisions when printing.", "arrange wipe_tower: wp_brim_width 3"))
+            assertFalse(Placement.refusesTower(line), line)
     }
 }

@@ -117,11 +117,13 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
             // The last slice's log is kept in the app's cache (last-slice.log), for diagnosing a failed slice.
             val writer = File(context.cacheDir, if (kind == EngineKind.BAMBU) "last-slice.log" else "last-slice-${kind.id}.log").bufferedWriter().also { logFile = it }
             val logged = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val towerRefused = java.util.concurrent.atomic.AtomicBoolean(false)
             val logRead = java.util.concurrent.atomic.AtomicBoolean(false)
             val logReader = Thread {
                 runCatching {
                     p.inputStream.bufferedReader().forEachLine {
                         SliceWarnings.fromLog(it)?.let(logged::add)
+                        if (Placement.refusesTower(it)) towerRefused.set(true)
                         // Neither a full disk nor a caller that is gone may stop the warnings from being read.
                         runCatching { writer.write(it); writer.newLine() }
                         runCatching { onLog(it) }
@@ -138,7 +140,7 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
                 val resultText = File(out, "result.json").takeIf { it.exists() }?.readText()
                 val outcome = if (kind == EngineKind.ORCA) OrcaJob.outcome(resultText) else SliceOutcome.parse(resultText)
                 EngineRun(rc, outcome, File(out, output).takeIf { it.exists() }, dir, System.currentTimeMillis() - started,
-                    SliceWarnings.known(kind, SliceWarnings.collect(resultText, synchronized(logged) { logged.toList() }), logWasRead))
+                    SliceWarnings.known(kind, SliceWarnings.collect(resultText, synchronized(logged) { logged.toList() }), logWasRead), towerRefused.get())
             } catch (e: Exception) {
                 if (p.isAlive) p.destroyForcibly()
                 throw e
@@ -172,10 +174,11 @@ class AndroidEngine(private val context: Context, val kind: EngineKind = EngineK
 
 /**
  * One engine run: its exit code, what it reported, the sliced file (when it sliced), the job directory and what the
- * slicer warned about ([SliceWarnings]; null when that isn't known).
+ * slicer warned about ([SliceWarnings]; null when that isn't known). [towerRefused]: its output says that the prime tower
+ * can't stand where it was put ([Placement.refusesTower]).
  */
 data class EngineRun(val exitCode: Int, val outcome: SliceOutcome?, val output: File?, val dir: File, val millis: Long,
-                     val warnings: List<String>? = null) {
+                     val warnings: List<String>? = null, val towerRefused: Boolean = false) {
     /**
      * Sliced and complete. The slicer writes result.json only after the 3MF is finished; Android's sandbox can still
      * stop it later, while it exits (signal 31). Such a run counts only when the file opens and every plate's G-code

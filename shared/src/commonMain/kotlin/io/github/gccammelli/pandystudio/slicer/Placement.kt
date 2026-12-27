@@ -13,19 +13,19 @@ import kotlin.math.min
 /**
  * Keeps an editor plate as the user laid it out. Both engines' command lines rearrange a plain 3MF unless told not to:
  * objects end up near the middle of the plate, and Bambu Studio may turn them. Without that step they also stop doing
- * two things that came with it, which this takes over: finding the prime tower a place on the plate ([tower]) and
+ * two things that came with it, which this takes over: finding the prime tower a place on the plate ([place]) and
  * noticing an object that isn't on it ([check]).
  */
 object Placement {
     /**
-     * How far the tower's front left corner stands from the left and back edge: as far as both engines' own place (X 15,
-     * Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. Brim and ribs reach up to 3.5 mm
-     * further left and forward. With one filament the whole tower ends at most 12 mm behind this corner; with two, at most
-     * 34 mm at layers of 0.08 mm or more. With two at thinner layers, or with three or more, it can be too deep for this
-     * room, which the engines refuse: to be solved before Studio lets a plate have several filaments.
+     * How far the tower's front left corner stands from the left and back edge at least: as far as both engines' own place
+     * (X 15, Y 220: wipe_tower_x and wipe_tower_y in PrintConfig.cpp) does on a 256 mm plate. A tower that needs more room,
+     * because the print is tall or its brim or ribs are large, stands further in ([PrimeTower]).
      */
     private const val TOWER_LEFT = 15
     private const val TOWER_BACK = 36
+    /** The least distance between the tower's brim and the left edge. */
+    private const val EDGE = 1
     /** What both engines call the tower in plate_N.json, next to the objects. */
     private const val TOWER_NAME = "wipe_tower"
     private const val TOWER_ID = 1000
@@ -34,24 +34,33 @@ object Placement {
     private const val PATH_CONFLICT = -101
     /** CLI_OBJECT_COLLISION_IN_LAYER_PRINT, in both engines: something stands in an area the printer keeps free. */
     private const val BLOCKED_AREA = -64
+    /** CLI_SLICING_ERROR, in both engines: slicing failed, for any reason. */
+    private const val SLICING_ERROR = -100
+    /** CLI_GCODE_PATH_OUTSIDE, only used by Bambu Studio: something is printed off the plate, or too high. It doesn't say what. */
+    private const val OUTSIDE = -104
 
-    /** The arguments that make both engines slice the plate as placed, for printer preset [printer]. */
-    fun arguments(printer: Preset?): List<String> = listOf("--arrange", "0") +
-        tower(printer).let { if (it == null) emptyList() else listOf("--wipe-tower-x=${it.first}", "--wipe-tower-y=${it.second}") }
+    /** The arguments that make both engines slice the plate as placed, for printer preset [printer] and the plate's [tower]. */
+    fun arguments(printer: Preset?, tower: PrimeTower? = null): List<String> = listOf("--arrange", "0") +
+        place(printer, tower).let { if (it == null) emptyList() else listOf("--wipe-tower-x=${it.first}", "--wipe-tower-y=${it.second}") }
 
     /**
-     * Where the prime tower goes, if the plate needs one: the back left corner of the part every nozzle reaches (the
-     * H2D's and X2D's right nozzle doesn't reach the left edge). The engines' own place is off the A1 mini's plate, and
-     * nearer the middle of a 320 mm deep one, where the objects are.
+     * Where the prime tower's front left corner goes: the back left corner of the part every nozzle reaches (the H2D's and
+     * X2D's right nozzle doesn't reach the left edge), with room for the whole [tower]. A plate without one keeps the least
+     * distance, so its G-code doesn't depend on this. The engines' own place is off the A1 mini's plate, and nearer the
+     * middle of a 320 mm deep one, where the objects are. OrcaSlicer fits its own to the height, but not to what each nozzle
+     * reaches, and not together with --arrange 0.
      * It goes on the command line because OrcaSlicer ignores it in a process preset. Null when the preset has no plate.
      */
-    fun tower(printer: Preset?): Pair<Int, Int>? {
+    fun place(printer: Preset?, tower: PrimeTower? = null): Pair<Int, Int>? {
         val plate = area(printer?.get("printable_area")) ?: return null
         val reached = (printer?.get("extruder_printable_area") as? Setting.Many)?.values.orEmpty()
             .mapNotNull { area(Setting.Many(it.split(','))) }.fold(plate) { a, b ->
                 Area(max(a.minX, b.minX), max(a.minY, b.minY), min(a.maxX, b.maxX), min(a.maxY, b.maxY))
             }
-        return ceil(reached.minX + TOWER_LEFT).toInt() to floor(reached.maxY - TOWER_BACK).toInt()
+        val printed = tower?.takeIf { it.printed }
+        val left = max(TOWER_LEFT.toDouble(), printed?.let { it.before + EDGE } ?: 0.0)
+        val back = max(TOWER_BACK.toDouble(), printed?.behind ?: 0.0)
+        return ceil(reached.minX + left).toInt() to floor(reached.maxY - back).toInt()
     }
 
     private class Area(val minX: Double, val minY: Double, val maxX: Double, val maxY: Double)
@@ -91,15 +100,35 @@ object Placement {
     }
 
     /**
-     * What to tell the user instead of the engine's own message, or null to keep that. For crossing lines the engine
-     * suggests moving the prime tower, which Pandy neither shows nor lets the user move; for a blocked area it only
-     * says to look at the plate in the desktop slicer.
+     * Whether a line of an engine's output is its refusal of the prime tower's place (sequential_print_clearance_valid and
+     * _make_wipe_tower in Print.cpp). "Too close to others" and "there may be collisions" are only warnings.
      */
-    fun refusal(outcome: SliceOutcome?, printer: Preset?): String? {
-        if (outcome?.returnCode == BLOCKED_AREA) return "Something is in a part of the plate that has to stay free, such as " +
-            "the front left corner on an X1 or P1. Move your objects away from it and slice again."
-        if (outcome?.returnCode != PATH_CONFLICT) return null
-        val tower = tower(printer)?.let { (x, y) -> " If they are apart, one may stand where the prime tower goes, from about X $x mm, Y $y mm at the back left of the plate: keep that corner free." }
-        return "Objects overlap on the plate. Move them apart and slice again." + tower.orEmpty()
+    fun refusesTower(line: String): Boolean = line.contains("prime tower", ignoreCase = true) &&
+        ("cannot be printed" in line || "collisions will be caused" in line)
+
+    /**
+     * What to tell the user instead of the engine's own message, or null to keep that. The engines suggest moving the prime
+     * tower, which Pandy neither shows nor lets the user move, or only say to look at the plate in the desktop slicer.
+     * [place] is where the job put the [tower]; [towerRefused] whether the engine's output had a line that [refusesTower].
+     */
+    fun refusal(outcome: SliceOutcome?, place: Pair<Int, Int>?, tower: PrimeTower?, towerRefused: Boolean): String? {
+        val printed = tower?.printed == true
+        return when (outcome?.returnCode) {
+            BLOCKED_AREA -> if (towerRefused) TOWER_DOES_NOT_FIT else "Something is in a part of the plate that has to stay free, such as " +
+                "the front left corner on an X1 or P1. Move your objects away from it and slice again."
+            SLICING_ERROR -> if (towerRefused) TOWER_DOES_NOT_FIT else null
+            OUTSIDE -> "Something would be printed outside the area the printer can reach, or higher than it can print. " +
+                if (printed) "It can be the brim or supports of an object near the edge, an object as tall as the printer allows, or the prime tower, " +
+                    "which gets deeper the taller the print is. Move your objects away from the edge. If that doesn't help, make the print less tall, " +
+                    "or give the prime tower a smaller brim and shorter ribs."
+                else "It can be the brim or supports of an object near the edge, or an object as tall as the printer allows. Move your objects " +
+                    "away from the edge or make them less tall, and slice again."
+            PATH_CONFLICT -> "Objects overlap on the plate. Move them apart and slice again." + if (!printed || place == null) "" else
+                " If they are apart, one may stand where the prime tower goes, from about X ${place.first} mm, Y ${place.second} mm at the back left of the plate: keep that corner free."
+            else -> null
+        }
     }
+
+    private const val TOWER_DOES_NOT_FIT = "The prime tower doesn't fit on the plate: it gets deeper the taller the print is. Make the print less " +
+        "tall, or give the prime tower a smaller brim and shorter ribs. With one filament, a traditional timelapse needs no tower."
 }

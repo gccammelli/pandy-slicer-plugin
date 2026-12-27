@@ -29,6 +29,8 @@ data class SliceJob(
      * checks against the nozzles it has.
      */
     val nozzleVolumeTypes: List<String>? = null,
+    /** The plate's highest point in mm (PlacedObjects), or null when it isn't known. Only the prime tower's place depends on it. */
+    val plateHeight: Double? = null,
 ) {
     init {
         nozzleVolumeTypes?.let { t ->
@@ -98,13 +100,19 @@ data class SliceJob(
     fun arguments(library: PresetLibrary): List<String> = listOf(
         "--load-settings", "machine.json;process.json",
         "--load-filaments", filaments.indices.joinToString(";") { "filament${it + 1}.json" },
-    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + Placement.arguments(library.preset(printer)) + listOf(
+    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + Placement.arguments(library.preset(printer), tower(library)) + listOf(
         "--slice", "0", "--export-3mf", OUTPUT, "model.3mf",
     )
 
+    /** The prime tower this job may get. */
+    fun tower(library: PresetLibrary): PrimeTower {
+        val process = library.preset(process); val printer = library.preset(printer)
+        return PrimeTower(filaments.size, plateHeight) { processOverrides[it] ?: process?.get(it) ?: printerIncludes[it] ?: printer?.get(it) }
+    }
+
     override fun equals(other: Any?) = other is SliceJob && other.model3mf.contentEquals(model3mf) && other.printer == printer &&
         other.process == process && other.filaments == filaments && other.processOverrides == processOverrides &&
-        other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes
+        other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes && other.plateHeight == plateHeight
     override fun hashCode() = (model3mf.contentHashCode() * 31 + printer.hashCode()) * 31 + nozzleVolumeTypes.hashCode()
 
     companion object {

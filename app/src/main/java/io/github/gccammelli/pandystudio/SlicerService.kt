@@ -111,15 +111,16 @@ class SlicerService : Service() {
             }
             val editor = b.getString("mode") == "editor"
             require(editor || b.getString("mode") == "server") { "Unsupported slice mode." }
-            val placed = if (editor) PlacedObjects.count(original) else 0
-            var printer: Preset? = null
+            val placed = if (editor) PlacedObjects.read(original) else null
+            var refusal: (EngineRun) -> String? = { null }
             val request = if (editor) null else PhoneProtocol.parse(id, b.getString("request_json"), true, schema)
             val run = withTimeout(15 * 60 * 1000L) {
                 if (editor) {
-                    val job = PluginJob.parse(b.getString("request_json"), original, schema)
+                    val job = PluginJob.parse(b.getString("request_json"), original, schema).copy(plateHeight = placed!!.height)
                     val library = PresetLibrary(profiles)
                     require(job.printerIncludes == library.includes(job.printer)) { "Printer profiles do not match the plugin." }
-                    printer = library.preset(job.printer)
+                    val tower = job.tower(library); val place = Placement.place(library.preset(job.printer), tower)
+                    refusal = { Placement.refusal(it.outcome, place, tower, it.towerRefused) }
                     engine.slice(job) { line -> reply(target, PROGRESS, id, line.take(1024)) }
                 } else {
                     PhoneScope.check(original, request!!.settings)
@@ -128,7 +129,7 @@ class SlicerService : Service() {
                 }
             }
             try {
-                check(run.ok) { (if (editor) Placement.refusal(run.outcome, printer) else null) ?: run.outcome?.message ?: "The slicer could not finish." }
+                check(run.ok) { refusal(run) ?: run.outcome?.message ?: "The slicer could not finish." }
                 val sliced = run.output ?: error("No sliced file was produced.")
                 require(sliced.length() in 1..PhoneProtocol.MAX_MODEL.toLong()) { "Sliced file is too large." }
                 val bytes = sliced.readBytes()
@@ -136,7 +137,7 @@ class SlicerService : Service() {
                     val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }
-                    Placement.check(placed, entries)
+                    Placement.check(placed!!.count, entries)
                     PhoneResult(bytes, org.json.JSONObject().put("version", 1).apply { run.warnings?.let { put("warnings", org.json.JSONArray(it)) } }.toString())
                 }
                 ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(result.file) }

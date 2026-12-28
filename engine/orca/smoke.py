@@ -18,8 +18,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'equivalence'))
+sys.path[:0] = [str(ROOT / 'equivalence'), str(Path(__file__).resolve().parent)]
 from pandy_equiv import cases, compare, profiles, safety
+import reference as official
 
 X1C = ('Bambu Lab X1 Carbon 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C')
 A1 = ('Bambu Lab A1 0.4 nozzle', '0.20mm Standard @BBL A1', 'Bambu PLA Basic @BBL A1')
@@ -129,6 +130,9 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
             entry['raw_gcode_sha256'] = {n: hashlib.sha256(b).hexdigest() for n, b in plates.items()}
             entry['md5_verified'] = bool(plates) and all(hashlib.md5(b).hexdigest().upper() == z.read(n + '.md5').decode().strip().upper() for n, b in plates.items())
             entry['ok'] &= entry['md5_verified']
+            # What the slicer says it is: a stale reference or engine must not pass for the pinned release.
+            entry['orca_versions'] = sorted({official.version(b) or 'unknown' for b in plates.values()})
+            entry['ok'] &= entry['orca_versions'] == [lock['tag'].removeprefix('v')]
         if candidate and (folder / 'reference/out.gcode.3mf').exists():
             ref = compare.read(folder / 'reference/out.gcode.3mf')
             expected = {n: b for n, b in ref.items() if compare.GCODE.fullmatch(n)}

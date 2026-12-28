@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate
 
 HEAD, OLD = "a" * 40, "b" * 40
-VERSIONS = {"bambu": "02.09.02.65", "orca": "2.5.4"}
+VERSIONS = {"bambu": "02.09.02.65", "orca": "2.5.5"}
 NEED = {"reviews": True, "phone": ["bambu", "orca"], "parity": ["bambu", "orca"], "removed": [], "known": {"bambu": {}, "orca": {}},
         "catalog": {"bambu": "cb", "orca": "co"}, "made_by": {"phone": "mp", "parity": "mc"}}
 ENGINES = {"bambu": "bi", "orca": "oi"}

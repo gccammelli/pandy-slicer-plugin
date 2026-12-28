@@ -1,6 +1,6 @@
 # OrcaSlicer engine
 
-OrcaSlicer **2.5.4**, commit `74449c731fb5ebcbb13dd950aa2016feef83a76c`, is
+OrcaSlicer **2.5.5**, commit `3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a`, is
 pinned in `source.json`. The checkout helper refuses a different or modified
 source tree. The upstream slicing sources are not edited.
 

@@ -5,16 +5,25 @@
     python3 shared/src/androidUnitTest/resources/generate-orca-parity.py
 """
 import json
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / 'engine/orca'))
+from reference import input_problems
+
+PRESETS = ('filament1.json', 'process.json', 'machine.json')
 lock = json.loads((ROOT / 'engine/orca/source.json').read_text())
 resources = ROOT / 'third_party/orcaslicer/resources'
 cube = ROOT / 'build/orca/smoke/cube'
 inputs = cube / 'input'
-if not json.loads((cube / 'reference/validation.json').read_text())['ok']:
-    raise SystemExit('The official Orca did not accept the cube job; run smoke.py reference --case cube.')
+run = json.loads((cube / 'reference/validation.json').read_text())
+if not run['ok'] or run.get('orca_versions') != [lock['tag'].removeprefix('v')]:
+    raise SystemExit(f'The official Orca {lock["tag"]} did not accept the cube job; run smoke.py reference --case cube.')
+changed = input_problems(run['input_sha256'], inputs, (*PRESETS, 'case.json'))
+if changed:
+    raise SystemExit(f'{", ".join(changed)} changed since the official run; run smoke.py reference --case cube.')
 case = json.loads((inputs / 'case.json').read_text())
 index = json.loads((resources / 'profiles/BBL.json').read_text())
 
@@ -38,7 +47,7 @@ for entries in groups.values():
         path = 'profiles/BBL/' + entry['sub_path']
         profiles[path] = (resources / path).read_text()
 expected = {}
-for name in ('filament1.json', 'process.json', 'machine.json'):
+for name in PRESETS:
     expected[name] = json.loads((inputs / name).read_text())
     if expected[name]['version'] != lock['tag'].removeprefix('v'):
         raise SystemExit(f'{name} was prepared for Orca {expected[name]["version"]}, not {lock["tag"]}.')

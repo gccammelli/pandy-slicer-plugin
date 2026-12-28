@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Download the official reference and verify GitHub's release asset digest. An AppImage or an extraction left from
-another release is replaced."""
+another release is replaced, and so is an extraction that isn't complete.
+
+    reference.py [--checksum]     --checksum prints source.json's extracted_sha256 for the pinned AppImage"""
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,21 +47,68 @@ def fetch(lock, archive):
     partial.replace(archive)
 
 
-def extract(archive, sha256):
-    """The extraction next to [archive] is of the AppImage with this [sha256], and of nothing else."""
-    root, marker = archive.parent / 'squashfs-root', archive.parent / 'squashfs-root.sha256'
-    if root.is_dir() and marker.is_file() and marker.read_text().strip() == sha256:
+def tree(root):
+    """One SHA-256 over everything in [root]: each file's path, content and whether it can be run, and each link's target."""
+    entries = []
+    for folder, folders, files in os.walk(root):
+        for path in (Path(folder, name) for name in folders + files):
+            name = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                entries.append(f'link {name} {os.readlink(path)}')
+            elif path.is_file():
+                entries.append(f'{"run" if path.stat().st_mode & 0o100 else "file"} {name} {digest(path)}')
+    return hashlib.sha256('\n'.join(sorted(entries)).encode()).hexdigest()
+
+
+def verify(root, extracted):
+    """Refuses an extraction that isn't the whole pinned release, for the scripts that only use it."""
+    if not root.is_dir() or tree(root) != extracted:
+        raise SystemExit(f'{root} is not the pinned official Orca; run engine/orca/reference.py.')
+
+
+def unpack(archive, folder):
+    archive.chmod(0o755)
+    subprocess.run([str(archive), '--appimage-extract'], cwd=folder, stdout=subprocess.DEVNULL, check=True)
+    return folder / 'squashfs-root'
+
+
+def extract(archive, extracted):
+    """The whole extraction next to [archive], made anew unless it already has the checksum [extracted]."""
+    root = archive.parent / 'squashfs-root'
+    if root.is_dir() and tree(root) == extracted:
         return root
-    marker.unlink(missing_ok=True)
     if root.exists():
         shutil.rmtree(root)
-    archive.chmod(0o755)
-    subprocess.run([str(archive), '--appimage-extract'], cwd=archive.parent, stdout=subprocess.DEVNULL, check=True)
-    marker.write_text(sha256 + '\n')
+    # With a full disk it stops halfway and still reports success.
+    if tree(unpack(archive, archive.parent)) != extracted:
+        raise SystemExit(f'{root} is not what source.json says the AppImage holds. Is the disk full? For a new release, set '
+                         'extracted_sha256 to what reference.py --checksum prints.')
     return root
+
+
+def checksum(archive):
+    """The value for source.json's extracted_sha256: two extractions have to agree, as one can stop halfway."""
+    found = set()
+    for _ in range(2):
+        with tempfile.TemporaryDirectory(dir=archive.parent) as folder:
+            found.add(tree(unpack(archive, Path(folder))))
+    if len(found) != 1:
+        raise SystemExit('Two extractions differ. Is the disk full?')
+    return found.pop()
+
+
+def link_resources(package, resources):
+    """[package] uses [resources], whatever an earlier run or package.py left there."""
+    target = package / 'resources'
+    if target.is_symlink():
+        target.unlink()
+    elif target.exists():
+        shutil.rmtree(target)
+    target.symlink_to(resources, target_is_directory=True)
 
 
 if __name__ == '__main__':
     FOLDER.mkdir(parents=True, exist_ok=True)
     fetch(LOCK['reference'], FOLDER / 'OrcaSlicer.AppImage')
-    print(extract(FOLDER / 'OrcaSlicer.AppImage', LOCK['reference']['sha256']))
+    print(checksum(FOLDER / 'OrcaSlicer.AppImage') if sys.argv[1:] == ['--checksum'] else
+          extract(FOLDER / 'OrcaSlicer.AppImage', LOCK['reference']['extracted_sha256']))

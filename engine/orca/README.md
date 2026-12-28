@@ -35,7 +35,8 @@ python3 engine/orca/package.py
 Builds default to two concurrent compiler processes. `make` recipes that request
 unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
-another image than `pandy-orca-build`.
+another image than `pandy-orca-build`. The build scripts refuse an image that has
+other package versions than `docker/Dockerfile`.
 
 `docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
 (snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
@@ -109,7 +110,9 @@ before anything else after an Eigen update.
 ## Updating Orca
 
 1. Check that the upstream release is published and set its tag, commit, AppImage
-   URL and SHA-256 in `source.json`.
+   URL and SHA-256 in `source.json`. Then set `extracted_sha256` to what
+   `reference.py --checksum` prints: every use of the official build checks the
+   whole extracted folder against it.
 2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
    `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
@@ -119,7 +122,9 @@ before anything else after an Eigen update.
    the `deps` and `engine` folders under `build/orca/<arch>` away: the checkout
    helper refuses another release's source, and CMake keeps the paths of the
    last configuration. Run `checkout.py`, then `reference.py`, which replaces an
-   outdated AppImage and its extraction.
+   outdated AppImage and an extraction that isn't complete. `smoke.py` and the
+   job fixture refuse another checkout or reference, and `smoke.py` replaces
+   resources that an earlier `package.py` left in the phone build's package.
 5. Run `smoke.py reference --all`, then regenerate the job fixture with
    `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
 6. Build both architectures, run `tests/eigen-parity.sh`, `smoke.py engine --all`

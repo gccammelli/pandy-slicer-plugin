@@ -19,4 +19,6 @@ RUN rm -rf /opt/arm64-glib && apt-get update && cd /tmp \
     && for d in *_arm64.deb; do dpkg -x $d /opt/arm64-glib; done && rm -f /tmp/*.deb && rm -rf /var/lib/apt/lists/* \
     && test -f /opt/arm64-glib/usr/lib/aarch64-linux-gnu/glib-2.0/include/glibconfig.h \
     && test -f /opt/arm64-glib/usr/lib/aarch64-linux-gnu/libssl.a && test -f /opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcurl.a
+# For check.sh: which day these packages are from.
+RUN echo "$SNAPSHOT" > /etc/pandy-orca-snapshot
 RUN clang++-18 --version && g++-14 --version && aarch64-linux-gnu-g++-14 --version

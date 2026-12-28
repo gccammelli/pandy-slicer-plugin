@@ -11,10 +11,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'engine/orca'))
+import checkout
 from reference import input_problems
 
 PRESETS = ('filament1.json', 'process.json', 'machine.json')
 lock = json.loads((ROOT / 'engine/orca/source.json').read_text())
+checkout.verify()  # the fixture names the pinned commit
 resources = ROOT / 'third_party/orcaslicer/resources'
 cube = ROOT / 'build/orca/smoke/cube'
 inputs = cube / 'input'

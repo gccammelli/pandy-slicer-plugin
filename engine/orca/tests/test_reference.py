@@ -22,7 +22,7 @@ def lock(tmp_path, content):
 
 def prepare(pin, archive):
     reference.fetch(pin, archive)
-    return reference.extract(archive, pin['sha256'])
+    return reference.extract(archive, reference.checksum(archive))
 
 
 def test_an_outdated_reference_and_its_extraction_are_replaced(tmp_path):
@@ -43,9 +43,9 @@ def test_an_extraction_of_unknown_origin_is_replaced(tmp_path):
 def test_a_current_reference_is_kept(tmp_path):
     archive = tmp_path / 'OrcaSlicer.AppImage'
     pin = lock(tmp_path, appimage('new'))
-    (prepare(pin, archive) / 'kept').touch()
+    before = (prepare(pin, archive) / 'new').stat().st_ino
     (tmp_path / 'published').unlink()
-    assert (prepare(pin, archive) / 'kept').exists()
+    assert (prepare(pin, archive) / 'new').stat().st_ino == before
 
 
 def test_a_download_with_another_checksum_is_refused(tmp_path):

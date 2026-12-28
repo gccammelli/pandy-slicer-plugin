@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'equivalence'), str(Path(__file__).resolve().parent)]
 from pandy_equiv import cases, compare, profiles, safety
+import checkout
 import reference as official
 
 X1C = ('Bambu Lab X1 Carbon 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C')
@@ -55,21 +56,24 @@ parser.add_argument('--all', action='store_true', help='every case rather than t
 parser.add_argument('--unpinned', action='store_true', help='use every CPU instead of one (compare with the pinned reference)')
 args = parser.parse_args()
 lock = json.loads((ROOT / 'engine/orca/source.json').read_text())
+checkout.verify()  # the presets come from there
 library = profiles.Presets(ROOT / 'third_party/orcaslicer/resources')
 cases.preset_library = lambda: library
 base = ROOT / 'build/orca'
 reference = base / 'reference/squashfs-root'
+official.verify(reference, lock['reference']['extracted_sha256'])
 candidate = args.runner != 'reference'
 if candidate:
     arch = 'x86_64' if args.runner == 'engine' else 'aarch64'
     package = base / arch / 'package'
     (package / 'bin').mkdir(parents=True, exist_ok=True)
     shutil.copy2(base / arch / 'engine/pandy-engine', package / 'bin/pandy-engine')
-    if not (package / 'resources').exists():
-        (package / 'resources').symlink_to(reference / 'resources', target_is_directory=True)
+    official.link_resources(package, reference / 'resources')
+    program = official.digest(package / 'bin/pandy-engine')
     command = [*(['qemu-aarch64-static'] if arch == 'aarch64' else []), str(package / 'bin/pandy-engine')]
 else:
     command = [str(reference / 'AppRun')]
+    program = lock['reference']['sha256']
 
 report = {}
 for name in args.cases or (list(CASES) if args.all else QUICK):
@@ -119,7 +123,7 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     result_path = output / 'result.json'
     result = json.loads(result_path.read_text()) if result_path.exists() else {}
     file = output / 'out.gcode.3mf'
-    entry = dict(exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result,
+    entry = dict(program_sha256=program, exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result,
                  input_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(inputs.iterdir()) if p.is_file()})
     entry['ok'] = run.returncode == 0 and result.get('return_code') == 0 and result.get('warnings') == [] and file.is_file()
     if entry['ok']:
@@ -145,6 +149,8 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     print(name, json.dumps({k: v for k, v in entry.items() if k not in ('input_sha256', 'result')}), flush=True)
 summary = base / f'{args.runner}-smoke.json'
 previous = json.loads(summary.read_text()) if summary.exists() else {}
+# Cases run one by one add up, but only for the same program.
+previous = {name: entry for name, entry in previous.items() if entry.get('program_sha256') == program}
 summary.write_text(json.dumps({**previous, **report}, indent=2) + '\n')
 if not all(v['ok'] and (not candidate or v.get('gcode_identical_except_timestamp')) for v in report.values()):
     raise SystemExit(1)

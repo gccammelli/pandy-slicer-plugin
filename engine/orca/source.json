@@ -5,6 +5,7 @@
   "license": "AGPL-3.0",
   "reference": {
     "url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.5/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.5.AppImage",
-    "sha256": "9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6"
+    "sha256": "9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6",
+    "extracted_sha256": "4523c8c0c0cf0b4165bd576059572a9995c9a9571fc8b7dab3829e166ba0c334"
   }
 }

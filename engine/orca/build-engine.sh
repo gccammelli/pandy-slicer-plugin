@@ -12,8 +12,10 @@ case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer: $JOBS" >&2
 EXTRA=""
 [ "$ARCH" = aarch64 ] && EXTRA="-DCMAKE_TOOLCHAIN_FILE=/repo/engine/orca/toolchain-aarch64.cmake -DPKG_CONFIG_EXECUTABLE=/repo/engine/tools/pkg-config-arm64 -DOPENGL_opengl_LIBRARY=/usr/lib/x86_64-linux-gnu/libOpenGL.so -DOPENGL_glx_LIBRARY=/usr/lib/x86_64-linux-gnu/libGLX.so -DOPENGL_gl_LIBRARY=/usr/lib/x86_64-linux-gnu/libGL.so -DOPENGL_egl_LIBRARY=/usr/lib/x86_64-linux-gnu/libEGL.so -DPANDY_STATIC_EXE=ON -DPANDY_STUB_LIBDIR=/repo/build/orca/aarch64/engine/stub-libs -DwxWidgets_CONFIG_EXECUTABLE=/repo/build/orca/aarch64/deps/destdir/usr/local/bin/wx-config -DOPENSSL_ROOT_DIR=/opt/arm64-glib/usr -DOPENSSL_INCLUDE_DIR=/opt/arm64-glib/usr/include -DPANDY_EXTRA_INCLUDES=/opt/arm64-glib/usr/include,/opt/arm64-glib/usr/include/aarch64-linux-gnu -DOPENSSL_CRYPTO_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcrypto.a -DOPENSSL_SSL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libssl.a -DCURL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcurl.a -DCURL_INCLUDE_DIR=/opt/arm64-glib/usr/include"
 python3 "$ROOT/engine/orca/checkout.py"
+ORCA_IMAGE=${ORCA_IMAGE:-pandy-orca-build}
+"$ROOT/engine/orca/docker/check.sh" "$ORCA_IMAGE"
 python3 "$ROOT/engine/orca/headers.py"
-sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo "${ORCA_IMAGE:-pandy-orca-build}" bash -c "
+sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo "$ORCA_IMAGE" bash -c "
   set -e
   [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
   export CC=clang-18 CXX=clang++-18

@@ -30,6 +30,9 @@ PRINTERS = {k: tuple(v) for k, v in json.loads(PROFILES.read_text())["printers"]
 CENTRE = (128.0, 128.0)
 BY_LAYER_SPACING = 70.0
 BY_OBJECT_SPACING = 125.0
+COLOURS = ["#FFFFFF", "#D32F2F", "#1E88E5", "#212121"]
+# PrimeTowerTest in the app expects the same number.
+FOUR_FILAMENTS_ROOM = 44
 FEATURES = ("overhangs", "bridge", "tube", "thin")
 
 
@@ -43,6 +46,11 @@ def plate(*names, overrides=None):
     rows = math.ceil(len(names) / columns)
     return [{"model": n, "x": CENTRE[0] + (i % columns - (columns - 1) / 2) * spacing,
              "y": CENTRE[1] + (i // columns - (rows - 1) / 2) * spacing, "filament": 1} for i, n in enumerate(names)]
+
+
+def printed_with(objects, *filaments):
+    """The same plate with each object printed with the filament of that number (1 is the first)."""
+    return [{**o, "filament": f} for o, f in zip(objects, filaments, strict=True)]
 
 
 def fits(objects, area) -> bool:
@@ -94,15 +102,22 @@ def case_id(case: dict) -> str:
 
 
 def make(printer="X1 Carbon", objects=None, overrides=None, filament_overrides=None, filaments=None, process=None, note="", args=None,
-         nozzle_volume_type=None, seeds=None):
+         nozzle_volume_type=None, seeds=None, colours=None, filament_map=None, tower_room=None):
     """[nozzle_volume_type]: the flow type of each extruder, left first, as SliceJob.nozzleVolumeTypes passes it.
+    [colours] and [filament_map]: each filament's colour and nozzle, as SliceJob passes them. The colours decide how much is flushed.
+    [tower_room]: what the app's PrimeTower keeps free behind the prime tower's corner, where that is more than for a low plate.
     [seeds]: the case uses random numbers. Both sides slice it once for each seed, with the same numbers (runners.py)."""
     p, default_process, pla = PRINTERS[printer]
     if nozzle_volume_type:
         args = [*(args or []), "--nozzle-volume-type", ",".join(nozzle_volume_type)]
+    if colours:
+        args = [*(args or []), "--filament-colour", ";".join(colours)]
+    if filament_map:
+        args = [*(args or []), "--filament-map-mode", "Manual", "--filament-map", ",".join(map(str, filament_map))]
     c = {"printer": p, "process": process or default_process, "filaments": filaments or [pla],
          "objects": objects or plate(*FEATURES, overrides=overrides), "process_overrides": overrides or {},
-         "filament_overrides": filament_overrides or {}, "args": args or [], "note": note, **({"seeds": list(seeds)} if seeds else {})}
+         "filament_overrides": filament_overrides or {}, "args": args or [], "note": note, **({"seeds": list(seeds)} if seeds else {}),
+         **({"tower_room": tower_room} if tower_room else {})}
     c["id"] = case_id(c)
     return c
 
@@ -116,6 +131,10 @@ def smoke():
         make("X1 Carbon", plate("overhangs"), overrides={"enable_support": "1", "support_type": "normal(auto)"}, note="normal supports"),
         make("X1 Carbon", plate("cube", "cylinder"), filaments=["Bambu PLA Basic @BBL X1C", "Bambu PETG HF @BBL X1C"],
              note="two filaments (prime tower)"),
+        make("X1 Carbon", printed_with(plate("cube", "cylinder"), 1, 2), filaments=["Bambu PLA Basic @BBL X1C", "Bambu PLA Matte @BBL X1C"],
+             colours=COLOURS[:2], note="two filaments, each printing an object"),
+        make("P1S", printed_with(plate("cube", "cylinder", "cube", "cylinder"), 1, 2, 3, 4), filaments=[PRINTERS["P1S"][2]] * 4,
+             colours=COLOURS, tower_room=FOUR_FILAMENTS_ROOM, note="four filaments, a deep prime tower"),
         make("A1", plate("cube"), overrides={"spiral_mode": "1", "wall_loops": "1", "top_shell_layers": "0", "sparse_infill_density": "0%"}, note="vase mode"),
         make("X1 Carbon", plate("cube", "cube", "cube", overrides={"print_sequence": "by object"}), overrides={"print_sequence": "by object"}, note="sequential printing"),
         make("X1 Carbon", plate("sphere"), overrides={"ironing_type": "top"}, note="ironing"),
@@ -125,6 +144,10 @@ def smoke():
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "arachne"}, note="Arachne walls"),
         make("X1 Carbon", plate("cylinder"), overrides={"wall_generator": "classic"}, note="classic walls"),
         make("H2D", plate("cube", "cylinder"), filaments=[PRINTERS["H2D"][2]] * 2, note="H2D two nozzles"),
+        make("H2D", printed_with(plate("cube", "cylinder"), 1, 2), filaments=[PRINTERS["H2D"][2]] * 2, colours=COLOURS[:2],
+             note="H2D, a filament for each object"),
+        make("H2D", printed_with(plate("cube", "cylinder"), 1, 2), filaments=[PRINTERS["H2D"][2]] * 2, colours=COLOURS[:2], filament_map=[1, 2],
+             note="H2D, the first filament on the left nozzle"),
         make("X2D", nozzle_volume_type=["High Flow", "High Flow"], note="X2D, two High Flow nozzles"),
         make("X2D", plate("cube", "cylinder"), filaments=[PRINTERS["X2D"][2]] * 2, nozzle_volume_type=["High Flow", "Standard"],
              note="X2D, High Flow left and Standard right"),
@@ -138,7 +161,7 @@ def smoke_stable():
     "Determinism"), so a candidate must give the same bytes on the first try. Fuzzy skin has it off already."""
     keys = {v: k for k, (v, *_) in PRINTERS.items()}
     return [make(keys[c["printer"]], c["objects"], {**c["process_overrides"], "detect_floating_vertical_shell": "0"},
-                 c["filament_overrides"], c["filaments"], c["process"], f"{c['note']}, floating shells off", c["args"])
+                 c["filament_overrides"], c["filaments"], c["process"], f"{c['note']}, floating shells off", c["args"], tower_room=c.get("tower_room"))
             for c in smoke() if not c.get("seeds")] + [c for c in smoke() if c.get("seeds")]
 
 
@@ -232,14 +255,14 @@ def _area(outline):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def placement_arguments(machine: dict) -> list:
+def placement_arguments(machine: dict, room=36) -> list:
     """The app's Placement.arguments(): no rearranging, and a place for the prime tower on the printer's plate."""
     plate = _area(machine.get("printable_area") or [])
     if not plate:
         return ["--arrange", "0"]
     areas = [plate] + [a for a in (_area(o.split(",")) for o in machine.get("extruder_printable_area") or []) if a]
     left, back = max(a[0] for a in areas), min(a[3] for a in areas)
-    return ["--arrange", "0", f"--wipe-tower-x={math.ceil(left + 15)}", f"--wipe-tower-y={math.floor(back - 36)}"]
+    return ["--arrange", "0", f"--wipe-tower-x={math.ceil(left + 15)}", f"--wipe-tower-y={math.floor(back - room)}"]
 
 
 def materialise(case: dict, d: Path) -> list:
@@ -259,7 +282,7 @@ def materialise(case: dict, d: Path) -> list:
             objs.append(("3DBenchy", mesh, placement))
         else:
             objs.append((f"{o['model']}_{i + 1}", mesh, models.centred(mesh, x, y)))
-    models.write_3mf(d / "model.3mf", objs)
+    models.write_3mf(d / "model.3mf", objs, [o["filament"] for o in case["objects"]])
     machine = {**resolved["machine"], "type": "machine", "name": "case printer", "from": "User", "inherits": case["printer"],
                "printer_settings_id": "case printer"}
     process = {**resolved["process"], "type": "process", "name": "case process", "from": "User", "inherits": case["process"],
@@ -275,4 +298,4 @@ def materialise(case: dict, d: Path) -> list:
         fil_files.append(f"filament{i}.json")
     (d / "case.json").write_text(json.dumps(case, indent=1, sort_keys=True))
     return ["--load-settings", "machine.json;process.json", "--load-filaments", ";".join(fil_files),
-            *case["args"], *placement_arguments(resolved["machine"]), "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"]
+            *case["args"], *placement_arguments(resolved["machine"], case.get("tower_room", 36)), "--slice", "0", "--export-3mf", "out.gcode.3mf", "model.3mf"]

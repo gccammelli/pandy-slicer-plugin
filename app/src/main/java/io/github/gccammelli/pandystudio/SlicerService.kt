@@ -116,7 +116,7 @@ class SlicerService : Service() {
             val request = if (editor) null else PhoneProtocol.parse(id, b.getString("request_json"), true, schema)
             val run = withTimeout(15 * 60 * 1000L) {
                 if (editor) {
-                    val job = PluginJob.parse(b.getString("request_json"), original, schema).copy(plateHeight = placed!!.height)
+                    val job = PluginJob.parse(b.getString("request_json"), original, schema).copy(plateHeight = placed!!.height, ownLayers = placed.ownLayers)
                     val library = PresetLibrary(profiles)
                     require(job.printerIncludes == library.includes(job.printer)) { "Printer profiles do not match the plugin." }
                     val tower = job.tower(library); val place = Placement.place(library.preset(job.printer), tower)

@@ -79,8 +79,8 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 
 | Suite | Cases | What |
 |---|---|---|
-| `smoke` | 31 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two filaments, H2D two nozzles |
-| `smoke-stable` | 31 | the `smoke` cases with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
+| `smoke` | 35 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two and four coloured filaments, H2D two nozzles (chosen by the engine and by the user), X2D |
+| `smoke-stable` | 35 | the `smoke` cases with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
 | `sweep` | 1001 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |
@@ -128,6 +128,11 @@ and 20 official runs of each smoke case:
   objects are printed, speeds, fan and estimates.
 * With `detect_floating_vertical_shell` off, all 30 cases were byte-identical in 5 runs out of 5, and the official
   build gave one output per case. That is the `smoke-stable` suite: use it to decide whether an engine is right.
+* **Not compared: an X2D that prints two filaments.** With the detection off the official build's own output varies there
+  from run to run: 8 different outputs in 20 runs, 10 with the x86-64 engine, the two most common the same on both. We
+  don't know the cause. With default settings 6 of 10 engine runs matched one of 20 official ones; two of the three other
+  outputs also differed in 24 extrusion or retraction lines and 0.09 mm of filament, as official outputs do among
+  themselves. The X2D plate in the suites has two filaments and prints with one.
 * The arm64 engine on a phone (OnePlus 3) gives the same picture: identical with that detection off, and with it on, every
   miss differs in those paths and what follows from them. It hits an official output less often, 72% against 81% (five
   objects left out), so it favours other variants than the official build does.

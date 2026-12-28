@@ -31,8 +31,19 @@ data class SliceJob(
     val nozzleVolumeTypes: List<String>? = null,
     /** The plate's highest point in mm (PlacedObjects), or null when it isn't known. Only the prime tower's place depends on it. */
     val plateHeight: Double? = null,
+    /**
+     * Each filament's colour ("#RRGGBB"), or null. The engines work out from them how much a change from one filament to the
+     * next has to flush. Bambu Studio slices no plate that changes filaments without them; OrcaSlicer takes a colour of its own.
+     */
+    val filamentColors: List<String>? = null,
+    /** The nozzle each filament is printed with on a two-nozzle printer (1 is the left one, 2 the right), or null to let the engine choose. */
+    val filamentMap: List<Int>? = null,
+    /** Whether objects on the plate bring their own layer heights. Only the prime tower's place depends on it. */
+    val ownLayers: Boolean = false,
 ) {
     init {
+        require(filamentColors == null || filamentColors.size == filaments.size && filamentColors.all(COLOR::matches)) { "Invalid filament colors." }
+        require(filamentMap == null || filamentMap.size == filaments.size && filamentMap.all { it in 1..MAX_EXTRUDERS }) { "Invalid filament map." }
         nozzleVolumeTypes?.let { t ->
             require(t.size in 1..MAX_EXTRUDERS && t.all { it in NOZZLE_VOLUME_TYPES }) { "Invalid nozzle volume type." }
         }
@@ -62,15 +73,16 @@ data class SliceJob(
 
     /**
      * [nozzleVolumeTypes] has one entry per extruder of the printer: Bambu Studio's command line reads past a shorter
-     * list on a two-extruder printer. Both engines' job preparations call it.
+     * list on a two-extruder printer. A [filamentMap] is for a printer with two. Both engines' job preparations call it.
      */
     fun checkNozzles(library: PresetLibrary) {
-        val types = nozzleVolumeTypes ?: return
+        if (nozzleVolumeTypes == null && filamentMap == null) return
         // The effective count: an override of nozzle_diameter changes what the engine slices for.
         val diameters = processOverrides["nozzle_diameter"] ?: printerIncludes["nozzle_diameter"]
             ?: requireNotNull(library.preset(printer)) { "Missing slicer preset: $printer" }.values["nozzle_diameter"]
         val extruders = (diameters as? Setting.Many)?.values?.size ?: 1
-        require(types.size == extruders) { "The nozzle volume types don't match the printer's $extruders extruder(s)." }
+        require(nozzleVolumeTypes == null || nozzleVolumeTypes.size == extruders) { "The nozzle volume types don't match the printer's $extruders extruder(s)." }
+        require(filamentMap == null || extruders > 1) { "The printer has one nozzle for all filaments." }
     }
 
     /** The CLI does not reliably resolve system inheritance for externally loaded presets. */
@@ -95,24 +107,37 @@ data class SliceJob(
 
     /**
      * The slicer's arguments, relative to the job directory; the runner appends --outputdir. The plate is sliced as the
-     * user laid it out ([Placement]).
+     * user laid it out ([Placement]). Colours and nozzles go here because OrcaSlicer takes no colour from a filament preset,
+     * and neither engine a filament map from a process preset.
      */
     fun arguments(library: PresetLibrary): List<String> = listOf(
         "--load-settings", "machine.json;process.json",
         "--load-filaments", filaments.indices.joinToString(";") { "filament${it + 1}.json" },
-    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + Placement.arguments(library.preset(printer), tower(library)) + listOf(
+    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } +
+        filamentColors.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--filament-colour", it.joinToString(";")) } +
+        filamentMap.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--filament-map-mode", "Manual", "--filament-map", it.joinToString(",")) } +
+        Placement.arguments(library.preset(printer), tower(library)) + listOf(
         "--slice", "0", "--export-3mf", OUTPUT, "model.3mf",
     )
 
     /** The prime tower this job may get. */
     fun tower(library: PresetLibrary): PrimeTower {
         val process = library.preset(process); val printer = library.preset(printer)
-        return PrimeTower(filaments.size, plateHeight) { processOverrides[it] ?: process?.get(it) ?: printerIncludes[it] ?: printer?.get(it) }
+        fun get(key: String) = processOverrides[key] ?: process?.get(key) ?: printerIncludes[key] ?: printer?.get(key)
+        // The volume for a change between nozzles of one extruder only counts where an extruder has several.
+        val swaps = (get("extruder_max_nozzle_count") as? Setting.Many)?.values.orEmpty().any { (it.toIntOrNull() ?: 1) > 1 }
+        val primes = filaments.map { name ->
+            val filament = library.preset(name)
+            fun values(key: String) = (filamentOverrides[key] ?: filament?.get(key)).let { v -> if (v is Setting.Many) v.values else listOfNotNull(v?.first) }.mapNotNull { it.toDoubleOrNull() }
+            (values("filament_prime_volume") + if (swaps) values("filament_prime_volume_nc") else emptyList()).maxOrNull() ?: PrimeTower.PRIME
+        }
+        return PrimeTower(filaments.size, plateHeight, primes, ownLayers, ::get)
     }
 
     override fun equals(other: Any?) = other is SliceJob && other.model3mf.contentEquals(model3mf) && other.printer == printer &&
         other.process == process && other.filaments == filaments && other.processOverrides == processOverrides &&
-        other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes && other.plateHeight == plateHeight
+        other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes && other.plateHeight == plateHeight &&
+        other.filamentColors == filamentColors && other.filamentMap == filamentMap && other.ownLayers == ownLayers
     override fun hashCode() = (model3mf.contentHashCode() * 31 + printer.hashCode()) * 31 + nozzleVolumeTypes.hashCode()
 
     companion object {
@@ -124,6 +149,7 @@ data class SliceJob(
          * "Hybrid" is the GUI's mix of several nozzles on one extruder, and Orca's "Extra High Flow" is unknown to Bambu.
          */
         val NOZZLE_VOLUME_TYPES = setOf("Standard", "High Flow", "TPU High Flow", "E3D High Flow")
+        private val COLOR = Regex("#[0-9A-Fa-f]{6}")
         private val pretty = Json { prettyPrint = true }
         private fun json(o: JsonObject) = pretty.encodeToString(JsonObject.serializer(), o).encodeToByteArray()
     }

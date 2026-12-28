@@ -1,5 +1,7 @@
 package io.github.gccammelli.pandystudio.slicer
 
+import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -9,9 +11,11 @@ import kotlin.math.sqrt
  * that it stays up, and refuse one that reaches over the plate's edge.
  *
  * [setting] gives a value of the job's process or printer preset with the user's changes, null for the engine's default.
- * [height] is the plate's highest point in mm above the bed without a raft, null when it isn't known.
+ * [height] is the plate's highest point in mm above the bed without a raft, null when it isn't known. [primes] is what each
+ * filament primes the nozzle with after a change, in mm³. [ownLayers]: objects bring their own layer heights.
  */
-class PrimeTower(val filaments: Int, private val height: Double?, private val setting: (String) -> Setting?) {
+class PrimeTower(val filaments: Int, private val height: Double?, private val primes: List<Double> = List(filaments) { PRIME },
+                 private val ownLayers: Boolean = false, private val setting: (String) -> Setting?) {
     private fun number(vararg keys: String): Double? =
         keys.firstNotNullOfOrNull(setting)?.first?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
     private fun flag(default: Boolean, vararg keys: String): Boolean =
@@ -59,8 +63,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val se
      * the height made them longer, so it isn't counted.
      *
      * With several filaments the tower may be deeper than its height asks for. [PURGE] is what two take at layers of 0.08 mm
-     * or more, measured on both engines. Three or more filaments, thinner layers, a much larger prime volume or a turned tower
-     * can need more than this: such a plate is refused by the engine ([Placement.refusal]).
+     * or more, measured on both engines; more filaments, thinner layers and larger prime volumes take what [changes] says. A
+     * turned tower can need more than this: such a plate is refused by the engine ([Placement.refusal]).
      */
     val behind = run {
         val rib = if (ribs) (min(number("prime_tower_rib_width", "wipe_tower_rib_width") ?: RIB, max(depth(top), PURGE) / 2) +
@@ -68,7 +72,33 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val se
         val stable = depth(top) + rib + before + SPARE
         // PURGE has the rounded default ribs in it. Changing nozzles takes a little more.
         val purge = if (filaments > 1) PURGE + (if (nozzles.size > 1) 1.0 else 0.0) + before + max(0.0, rib - RIB / sqrt(2.0)) + if (pointed) 1.5 else 0.0 else 0.0
-        max(stable, purge)
+        val several = if (filaments > 2 || filaments == 2 && (thinnest < 0.08 || primes.any { it > PRIME })) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE else 0.0
+        maxOf(stable, purge, several)
+    }
+
+    /** The thinnest layer the plate may have. */
+    private val thinnest: Double get() {
+        val layer = number("layer_height")?.takeIf { it > 0 } ?: 0.2
+        val least = if (!ownLayers) layer else (setting("min_layer_height") as? Setting.Many)?.values.orEmpty().mapNotNull { it.toDoubleOrNull() }.filter { it > 0 }.minOrNull() ?: 0.08
+        return min(layer, least)
+    }
+
+    /**
+     * How deep the tower gets when every filament is changed on one layer, without its ribs and brim, as both
+     * engines plan it (WipeTower.cpp): each change primes in whole lines across the tower, and a change of nozzles rams 4 mm
+     * of filament besides. A ribbed tower is made square. The engines take off what a filament that needs no change
+     * saves; leaving that in is the margin, 4 to 21 mm on every tower measured (PrimeTowerTest).
+     */
+    private fun changes(): Double {
+        val line = 1.25 * nozzle; val layer = thinnest
+        val width = max(20.0, number("prime_tower_width") ?: 35.0)
+        fun lines(volume: Double, line: Double) = ceil(volume / (layer * (line - layer * (1 - PI / 4))) / (width - 2 * line)) * line
+        val ramming = if (nozzles.size > 1) filaments / 2 * lines(4 * PI * 1.75 * 1.75 / 4, 2.5 * nozzle) else 0.0
+        // Lines stand apart by this much of their width. Both engines' default is 150%.
+        val gap = max(1.0, (setting("prime_tower_infill_gap")?.first?.trim()?.removeSuffix("%")?.toDoubleOrNull() ?: 150.0) / 100.0)
+        val depth = (line + primes.sumOf { lines(it, line) } + ramming) * gap
+        val side = sqrt(depth * width)
+        return line + if (ribs) side else max(side, depth)
     }
 
     companion object {
@@ -76,6 +106,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val se
         /** The default width of a rib. */
         private const val RIB = 8.0
         private const val PURGE = 32.5
+        /** What both engines prime with when a filament doesn't say, in mm³. */
+        const val PRIME = 45.0
         /** Height to least depth, in mm: WipeTower::min_depth_per_height, WipeTower.cpp:1716 in Bambu Studio 02.09.02.65 and :1696 in OrcaSlicer 2.5.4. */
         private val DEPTHS = listOf(5.0 to 5.0, 100.0 to 20.0, 250.0 to 40.0, 350.0 to 60.0)
         private val TALLEST = DEPTHS.last().first

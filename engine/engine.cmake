@@ -38,6 +38,8 @@ endfunction()
 # here as they turn out to be reached; each addition is found by the trap it replaces.
 set(PANDY_GUI_SOURCES PartPlate.cpp GLTexture.cpp GLModel.cpp OpenGLManager.cpp BitmapCache.cpp 3DScene.cpp GLShader.cpp GLShadersManager.cpp Plater.cpp)
 list(TRANSFORM PANDY_GUI_SOURCES PREPEND ${PANDY_UPSTREAM_SRC}/slic3r/GUI/)
+# The colour conversion (RGB2HSV) that decides how much a change between two coloured filaments flushes.
+list(APPEND PANDY_GUI_SOURCES ${PANDY_UPSTREAM_SRC}/slic3r/Utils/ColorSpaceConvert.cpp)
 add_library(pandy_gui_subset OBJECT ${PANDY_GUI_SOURCES})
 pandy_mirror(pandy_gui_subset libslic3r_gui)
 target_compile_options(pandy_gui_subset PRIVATE -include ${PANDY_UPSTREAM_SRC}/slic3r/pchheader.hpp)

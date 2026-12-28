@@ -52,6 +52,36 @@ class PrimeTowerTest {
         }
     }
 
+    /**
+     * How far towers reached behind their corner when every filament is changed on the first layers, on both engines and low
+     * plates (OrcaSlicer 2.5.5): filaments, layer height, nozzle, what they prime with.
+     */
+    @Test fun towersOfManyFilamentsFit() {
+        fun behind(n: Int, layer: Double, nozzle: Double = 0.4, prime: Double = 30.0, vararg more: Pair<String, String>, own: Boolean = false) =
+            PrimeTower(n, 20.0, List(n) { prime }, own) { (mapOf("enable_prime_tower" to "1", "layer_height" to "$layer", "nozzle_diameter" to "$nozzle", "prime_tower_width" to "60") + more)[it]?.let { v -> Setting.One(v) } }.behind
+        fun check(reached: Double, room: Double, what: String) = assertTrue(room >= reached + 1 && room <= reached + 21, "$what: $room for $reached")
+        for ((n, reached) in mapOf(3 to 27.6, 4 to 32.1, 6 to 42.3, 8 to 47.1, 16 to 72.3)) check(reached, behind(n, 0.2), "$n filaments")
+        for ((n, reached) in mapOf(4 to 47.7, 8 to 73.1, 16 to 106.1)) check(reached, behind(n, 0.08), "$n filaments, 0.08 mm")
+        check(41.0, behind(4, 0.12), "0.12 mm"); check(32.1, behind(4, 0.28), "0.28 mm")
+        check(42.9, behind(4, 0.1, 0.2), "0.2 nozzle"); check(28.6, behind(4, 0.3, 0.6), "0.6 nozzle"); check(23.6, behind(4, 0.4, 0.8), "0.8 nozzle")
+        check(54.6, behind(4, 0.2, prime = 100.0), "a prime volume of 100")
+        check(45.5, behind(4, 0.2, more = arrayOf("prime_tower_infill_gap" to "300%")), "a wide gap")
+        check(32.1, behind(4, 0.2, more = arrayOf("prime_tower_width" to "35")), "a narrow tower")
+        check(24.2, behind(4, 0.2, more = arrayOf("prime_tower_rib_wall" to "0", "wipe_tower_wall_type" to "rectangle")), "no ribs")
+        for ((n, reached) in mapOf(4 to 34.5, 8 to 54.0)) check(reached, PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
+            "enable_prime_tower" -> Setting.One("1"); "prime_tower_width" -> Setting.One("60"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4")); else -> null } }.behind, "$n filaments on two nozzles")
+        assertEquals(behind(4, 0.08), behind(4, 0.2, own = true), "layers of its own may be as thin as the printer's thinnest")
+        assertEquals(behind(2, 0.2), behind(2, 0.08), "two filaments keep the place that was measured for them")
+        assertTrue(behind(2, 0.06) > behind(2, 0.08))
+    }
+
+    /** The comparison with the official build gives its plate of four filaments this place (cases.py, FOUR_FILAMENTS_ROOM). */
+    @Test fun theComparisonsPlateHasTheAppsPlace() {
+        // The width in the P1S's "0.20mm Standard @BBL X1C".
+        val tower = PrimeTower(4, 20.0, List(4) { 30.0 }) { mapOf("enable_prime_tower" to "1", "prime_tower_width" to "35")[it]?.let { v -> Setting.One(v) } }
+        assertEquals(15 to 256 - 44, Placement.place(plate(256), tower), "${tower.behind}")
+    }
+
     @Test fun brimsAreFixedOrGrowWithTheHeight() {
         near(3.5, tower(100.0, smooth).before)                                                 // the engines' default is 3
         near(0.0, tower(100.0, smooth, "prime_tower_brim_width" to "0").before)

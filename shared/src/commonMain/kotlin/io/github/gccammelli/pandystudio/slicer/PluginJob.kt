@@ -7,7 +7,7 @@ object PluginJob {
     fun parse(text: String?, model: ByteArray, schema: Schema): SliceJob {
         require(text != null && text.length <= PhoneProtocol.MAX_JSON) { "Invalid editor job." }
         val root = Json.parseToJsonElement(text).jsonObject
-        require(root.keys.all { it in setOf("version", "printer", "process", "filaments", "process_overrides", "filament_overrides", "printer_includes", "nozzle_volume_type") }) { "Unsupported editor job field." }
+        require(root.keys.all { it in setOf("version", "printer", "process", "filaments", "process_overrides", "filament_overrides", "printer_includes", "nozzle_volume_type", "filament_colors", "filament_map") }) { "Unsupported editor job field." }
         require(root["version"]?.jsonPrimitive?.intOrNull == 1) { "Unsupported protocol version." }
         fun name(value: JsonElement?): String {
             val s = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("Missing preset.")
@@ -35,7 +35,15 @@ object PluginJob {
             require(list != null && list.size in 1..SliceJob.MAX_EXTRUDERS && list.all { it != null && it in SliceJob.NOZZLE_VOLUME_TYPES }) { "Invalid nozzle volume type." }
             list.filterNotNull()
         }
+        fun texts(field: String): List<String>? = root[field]?.let { v ->
+            val list = (v as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            require(list != null && list.size == filaments.size && list.all { it != null && it.length <= 7 }) { "Invalid $field." }
+            list.filterNotNull()
+        }
+        val colors = texts("filament_colors") // SliceJob checks what they say
+        val map = texts("filament_map")?.map { requireNotNull(it.toIntOrNull()) { "Invalid filament_map." } }
         require(model.isNotEmpty() && model.size <= PhoneProtocol.MAX_MODEL) { "Invalid model size." }
-        return SliceJob(model, printer, process, filaments, settings("process_overrides"), settings("filament_overrides"), settings("printer_includes", true), volumeTypes)
+        return SliceJob(model, printer, process, filaments, settings("process_overrides"), settings("filament_overrides"), settings("printer_includes", true), volumeTypes,
+            filamentColors = colors, filamentMap = map)
     }
 }

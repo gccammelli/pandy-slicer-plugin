@@ -81,8 +81,8 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_smoke_stable_is_smoke_without_what_varies(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):
-            smoke, stable = cases.smoke(), cases.smoke_stable()
-        plain, seeded = [c for c in smoke if not c.get('seeds')], [c for c in smoke if c.get('seeds')]
+            smoke, stable, varying = cases.smoke(), cases.smoke_stable(), [c['id'] for c in cases.varying()]
+        plain, seeded = [c for c in smoke if not c.get('seeds') and c['id'] not in varying], [c for c in smoke if c.get('seeds')]
         self.assertEqual((['all'], [[1, 2, 3]]), ([c['process_overrides'].get('fuzzy_skin') for c in seeded], [c['seeds'] for c in seeded]))
         self.assertEqual(seeded, stable[len(plain):], 'the detection is off there already')
         self.assertEqual('0', seeded[0]['process_overrides']['detect_floating_vertical_shell'])
@@ -149,20 +149,23 @@ class EquivalenceTests(unittest.TestCase):
     def test_every_coloured_smoke_plate_uses_all_its_filaments(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):
             coloured = [c for c in cases.smoke() if '--filament-colour' in c['args']]
-        self.assertEqual(4, len(coloured))
+        self.assertEqual(5, len(coloured))
         for c in coloured:
             self.assertGreater(len(c['filaments']), 1, c['note'])
             self.assertEqual(set(range(1, len(c['filaments']) + 1)), {o['filament'] for o in c['objects']}, c['note'])
 
     def test_the_suites_keep_the_plates_they_had_in_0_1_12(self):
         """Each plate is still compared as strictly as in that release. A plate's id also covers the model generator's code, so this
-        takes everything else in the case."""
+        takes everything else in the case. The X2D that prints two filaments is the only plate of smoke missing from smoke-stable."""
         def plates(suite):
             return {hashlib.sha256(json.dumps({k: v for k, v in c.items() if k != 'id'}, sort_keys=True).encode()).hexdigest()[:8] for c in suite}
         with patch.object(cases, 'resolved_profiles', return_value={}):
-            smoke, stable = cases.smoke(), cases.smoke_stable()
+            smoke, stable, varying = cases.smoke(), cases.smoke_stable(), cases.varying()
         self.assertEqual(set(), set(SMOKE_0_1_12.split()) - plates(smoke))
         self.assertEqual(set(), set(SMOKE_STABLE_0_1_12.split()) - plates(stable))
+        self.assertEqual(['X2D, a filament for each object'], [c['note'] for c in varying])
+        self.assertEqual(sorted(c['note'] for c in smoke if not c.get('seeds')),
+                         sorted([c['note'].removesuffix(', floating shells off') for c in stable if not c.get('seeds')] + [c['note'] for c in varying]))
 
     def test_the_plate_is_sliced_as_placed_like_the_app(self):
         # PlacementTest in the app expects the same numbers.

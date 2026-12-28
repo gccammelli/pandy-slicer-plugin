@@ -152,17 +152,25 @@ def smoke():
         make("X2D", plate("cube", "cylinder"), filaments=[PRINTERS["X2D"][2]] * 2, nozzle_volume_type=["High Flow", "Standard"],
              note="X2D, High Flow left and Standard right"),
         make("H2S", nozzle_volume_type=["High Flow"], note="H2S, one High Flow nozzle"),
+        *varying(),
     ]
     return cases
+
+
+def varying():
+    """Smoke cases that smoke_stable() leaves out, because the official build doesn't repeat them with floating-shell detection
+    off either: 8 different outputs in 20 runs, for a reason we don't know (README.md, "Determinism")."""
+    return [make("X2D", printed_with(plate("cube", "cylinder"), 1, 2), filaments=[PRINTERS["X2D"][2]] * 2, nozzle_volume_type=["High Flow", "Standard"],
+                 colours=COLOURS[:2], note="X2D, a filament for each object")]
 
 
 def smoke_stable():
     """The smoke cases with floating-shell detection off: the official build repeats these exactly (README.md,
     "Determinism"), so a candidate must give the same bytes on the first try. Fuzzy skin has it off already."""
-    keys = {v: k for k, (v, *_) in PRINTERS.items()}
+    keys, left_out = {v: k for k, (v, *_) in PRINTERS.items()}, {c["id"] for c in varying()}
     return [make(keys[c["printer"]], c["objects"], {**c["process_overrides"], "detect_floating_vertical_shell": "0"},
                  c["filament_overrides"], c["filaments"], c["process"], f"{c['note']}, floating shells off", c["args"], tower_room=c.get("tower_room"))
-            for c in smoke() if not c.get("seeds")] + [c for c in smoke() if c.get("seeds")]
+            for c in smoke() if not c.get("seeds") and c["id"] not in left_out] + [c for c in smoke() if c.get("seeds")]
 
 
 def _values(key: str, default):

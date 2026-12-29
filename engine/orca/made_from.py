@@ -76,6 +76,16 @@ def done(what, arch, root=ROOT):
     (folder / RECORD).write_text(json.dumps({'inputs': now, 'done': True, 'sha256': product(what, folder)}) + '\n')
 
 
+def copy_engine(arch, *targets, root=ROOT):
+    """Copies the engine, if its record matches, and returns its SHA-256: that of the record and of every copy."""
+    checked = check('engine', arch, root)
+    for target in targets:
+        shutil.copy2(root / 'build/orca' / arch / 'engine/pandy-engine', target)
+        if hashlib.sha256(target.read_bytes()).hexdigest() != checked:
+            raise SystemExit(f'The engine changed while it was copied to {target}.')
+    return checked
+
+
 def check(what, arch, root=ROOT):
     """Returns the engine's SHA-256."""
     folder = root / 'build/orca' / arch / what

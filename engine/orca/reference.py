@@ -77,8 +77,8 @@ def inputs(folder):
 
 def image():
     """What the image these scripts run in is made of: docker/check.sh lets no other one through."""
-    docker = ROOT / 'engine/orca/docker'
-    return hashlib.sha256(f'{digest(docker / "Dockerfile")} {digest(docker / "packages.txt")}'.encode()).hexdigest()
+    files = ('engine/docker/Dockerfile', 'engine/orca/docker/Dockerfile', 'engine/orca/docker/packages.txt')
+    return hashlib.sha256(' '.join(digest(ROOT / name) for name in files).encode()).hexdigest()
 
 
 def still_true(entry, folder, program, lock=LOCK):
@@ -170,7 +170,7 @@ def is_whole(root, pin):
     AppImage and still have the checksum of the old one's content."""
     made_from = root.parent / MADE_FROM
     try:
-        return made_from.read_bytes() == pin['sha256'].encode() and holds(root, pin['extracted_sha256'])
+        return made_from.read_bytes() == pin['sha256'].encode() and holds(root, pin.get('extracted_sha256'))
     except OSError:
         return False
 
@@ -197,7 +197,7 @@ def extract(archive, pin):
     (archive.parent / MADE_FROM).unlink(missing_ok=True)
     clear(root)
     # With a full disk it stops halfway and still reports success.
-    if not holds(unpack(archive, archive.parent), pin['extracted_sha256']):
+    if not holds(unpack(archive, archive.parent), pin.get('extracted_sha256')):
         raise SystemExit(f'{root} is not what source.json says the AppImage holds. Is the disk full? For a new release, set '
                          'extracted_sha256 to what reference.py --checksum prints.')
     (archive.parent / MADE_FROM).write_text(pin['sha256'])
@@ -224,11 +224,10 @@ def checksum(archive):
     return found.pop()
 
 
-def make_package(package, engine, resources):
-    """[package] is [engine] with [resources] and nothing else, whatever an earlier run or package.py left there."""
+def make_package(package, resources):
+    """[package] has [resources], room for an engine and nothing else, whatever an earlier run or package.py left there."""
     clear(package)
     (package / 'bin').mkdir(parents=True)
-    shutil.copy2(engine, package / 'bin/pandy-engine')
     (package / 'resources').symlink_to(resources, target_is_directory=True)
 
 

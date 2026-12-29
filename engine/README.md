@@ -92,3 +92,6 @@ engine/build-deps.sh x86_64 && engine/build-engine.sh x86_64      # desktop buil
 engine/build-deps.sh aarch64 && engine/build-engine.sh aarch64    # phone build
 engine/package-android.sh                                          # build/android-engine/ for the app
 ```
+
+The scripts refuse an image that wasn't built from the current `engine/docker/Dockerfile`, of which the image keeps a
+copy. `STUDIO_IMAGE` names another image than `pandy-studio-build`.

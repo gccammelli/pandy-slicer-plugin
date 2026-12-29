@@ -1,6 +1,7 @@
 """What an earlier release or a broken-off run left in the workspace must not be used for the pinned release."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -109,6 +110,17 @@ def test_a_new_extraction_that_cannot_be_read_is_refused(archive):
         reference.extract(archive, {'sha256': reference.digest(archive), 'extracted_sha256': '0' * 64})
 
 
+def test_without_the_checksum_of_its_content_an_appimage_is_refused(archive):
+    """As in the middle of an update, before reference.py --checksum."""
+    pin = pinned(archive)
+    root = reference.extract(archive, pin)
+    del pin['extracted_sha256']
+    with pytest.raises(SystemExit, match='not the pinned official Orca'):
+        reference.verify(root, pin)
+    with pytest.raises(SystemExit, match='set extracted_sha256 to what reference.py --checksum prints'):
+        reference.extract(archive, pin)
+
+
 def test_only_the_pinned_appimage_is_extracted(archive):
     pin = pinned(archive)
     archive.write_text(APPIMAGE + '# another\n')
@@ -181,8 +193,8 @@ def test_the_package_uses_the_pinned_resources_whatever_was_there(tmp_path, left
         shutil.copytree(old, package / 'resources')
     elif left != 'nothing':
         (package / 'resources').symlink_to(old if left == 'link' else tmp_path / 'gone')
-    reference.make_package(package, pinned / 'release', pinned)
-    assert sorted(p.name for p in package.iterdir()) == ['bin', 'resources'] and [p.name for p in (package / 'bin').iterdir()] == ['pandy-engine']
+    reference.make_package(package, pinned)
+    assert sorted(p.name for p in package.iterdir()) == ['bin', 'resources'] and not list((package / 'bin').iterdir())
     assert (package / 'resources/release').read_text() == '2.5.5'
     assert (old / 'release').read_text() == '2.5.4'
 
@@ -301,7 +313,7 @@ def workspace(tmp_path, source):
     folder, (_, pinned) = source
     root = ORCA.parents[1]
     for path in ('engine/orca/reference.py', 'engine/orca/checkout.py', 'engine/orca/made_from.py', 'engine/orca/smoke.py', 'engine/orca/phone-smoke.py', GENERATE,
-                 'engine/orca/docker/Dockerfile', 'engine/orca/docker/packages.txt'):
+                 'engine/docker/Dockerfile', 'engine/orca/docker/Dockerfile', 'engine/orca/docker/packages.txt'):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / path, tmp_path / path)
     package = tmp_path / 'equivalence/pandy_equiv'
@@ -471,6 +483,7 @@ OLD_ENGINE = {
     'another binary': lambda root: program(root / ENGINE / 'pandy-engine', SLICER + '# older'),
     'no binary': lambda root: (root / ENGINE / 'pandy-engine').unlink(),
     'another Dockerfile': lambda root: (root / 'engine/orca/docker/Dockerfile').write_text('FROM another'),
+    'another Dockerfile below it': lambda root: (root / 'engine/docker/Dockerfile').write_text('FROM another'),
     'a new source file': lambda root: (root / 'engine/new.c').touch(),
 }
 
@@ -482,17 +495,26 @@ def test_an_engine_from_something_else_is_refused(workspace, kind):
     assert run.returncode and 'not a finished build of the pinned Orca' in run.stderr and 'build-engine.sh x86_64' in run.stderr
 
 
-def test_an_engine_that_changes_while_it_is_copied_is_refused(workspace):
-    with (workspace / 'engine/orca/reference.py').open('a') as file:
-        file.write("""
-copied = make_package
-def make_package(package, *rest):
-    copied(package, *rest)
-    with (package / 'bin/pandy-engine').open('a') as engine:
-        engine.write('# the one before')
-""")
-    run = smoke(workspace, 'engine')
-    assert run.returncode and 'changed while it was copied' in run.stderr
+def test_an_engine_that_changes_while_it_is_copied_is_refused(workspace, monkeypatch):
+    first, second = workspace / 'first', workspace / 'second'
+    sha = made_from.copy_engine('x86_64', first, second, root=workspace)
+    assert sha == reference.digest(first) == reference.digest(second)
+    copy = shutil.copy2
+
+    def replaced_after_the_first(source, target):
+        copy(source, target)
+        source.write_text('another one')
+    monkeypatch.setattr(shutil, 'copy2', replaced_after_the_first)
+    with pytest.raises(SystemExit, match='changed while it was copied to .*second'):
+        made_from.copy_engine('x86_64', first, second, root=workspace)
+
+
+def test_every_copy_of_the_engine_is_checked():
+    """package.py needs a whole build to run, so this looks at how it gets the engine."""
+    for name, copies in (('package.py', "copy_engine('aarch64', package / 'bin/pandy-engine', out / 'jniLibs/arm64-v8a/libpandy_orca.so')"),
+                         ('smoke.py', "copy_engine(arch, package / 'bin/pandy-engine')")):
+        text = (ORCA / name).read_text()
+        assert text.count(copies) == 1 and 'copy2(exe' not in text and "copy2(base / arch" not in text
 
 
 def test_an_engine_of_another_architecture_is_refused(workspace):
@@ -609,7 +631,10 @@ def test_the_build_scripts_keep_the_records():
                                                   (engine, ('docker/check.sh', 'made_from.py" check deps', 'made_from.py" start engine', 'docker run', 'made_from.py" done engine')))
              for part in parts]
     assert order[:5] == sorted(order[:5]) and order[5:] == sorted(order[5:])
-    assert package.index("'check', 'engine', 'aarch64'") < package.index('shutil.copy2(exe')
+    assert package.index("made_from.check('engine', 'aarch64')") < package.index('made_from.copy_engine(')
+    # The libraries are recorded as they stay: what is changed in them comes before, and the engine's build only reads them.
+    assert deps.index('PacketMath.h') < deps.index('made_from.py" done deps') and deps.index('libavformat.so') < deps.index('made_from.py" done deps')
+    assert 'PacketMath.h' not in engine and 'libavformat' not in engine
 
 
 @pytest.mark.parametrize('on_the_phone, accepted', [('this build', True), ('an older build', False), (None, False)])
@@ -727,27 +752,71 @@ def test_phone_smoke_refuses_another_checkout(workspace, source):
 # ---- the build image
 
 DOCKERFILE, PACKAGES = (ORCA / 'docker/Dockerfile').read_text(), (ORCA / 'docker/packages.txt').read_text()
+BASE = (ORCA.parent / 'docker/Dockerfile').read_text()
 
 
 @pytest.fixture
 def image(tmp_path):
-    """check.sh next to a Dockerfile, with a stand-in for Docker that has an image built from [built_from]."""
-    shutil.copytree(ORCA / 'docker', tmp_path / 'docker')
+    """Both check.sh next to their Dockerfiles, with a stand-in for Docker that has an image built from [built_from] on one from [base]."""
+    for name in ('orca/docker', 'docker'):
+        shutil.copytree(ORCA.parent / name, tmp_path / 'engine' / name)
 
-    def check(built_from, *arguments, sudo='shift 5; exec "$@"', packages=PACKAGES):
-        if built_from is not None:
-            (tmp_path / 'copy').write_text(built_from)
-        # In place of the image's own files: only the path of the copy differs.
-        script = tmp_path / 'docker/check.sh'
-        script.write_text(script.read_text().replace('/etc/pandy-orca-Dockerfile', f'{tmp_path}/copy'))
+    def check(built_from, *arguments, sudo='shift 5; exec "$@"', packages=PACKAGES, base=BASE, script='orca/docker/check.sh'):
+        for name, text in (('orca', built_from), ('studio', base)):
+            (tmp_path / f'pandy-{name}-Dockerfile').unlink(missing_ok=True)
+            if text is not None:
+                (tmp_path / f'pandy-{name}-Dockerfile').write_text(text)
+        # In place of the image's own files: only the path of the copies differs.
+        path = tmp_path / 'engine' / script
+        path.write_text(path.read_text().replace('< /etc/pandy-', f'< {tmp_path}/pandy-'))
         (tmp_path / 'installed').write_text(''.join(line if line.startswith('deinstall') else f'installed {line}' for line in packages.splitlines(True)))
         program(tmp_path / 'bin/dpkg-query', f'#!/bin/sh\nexec /bin/cat {tmp_path}/installed\n')
         program(tmp_path / 'bin/sudo', f'#!/bin/sh\n{sudo}\n')
-        return subprocess.run([tmp_path / 'docker/check.sh', *arguments], capture_output=True, text=True,
+        return subprocess.run([path, *arguments], capture_output=True, text=True,
                               env={**os.environ, 'PATH': f'{tmp_path}/bin:{os.environ["PATH"]}'})
     return check
 
 
+@pytest.mark.parametrize('arguments', [['some-image'], []], ids=['from outside', 'from inside'])
+@pytest.mark.parametrize('base', ['another', None])
+def test_an_image_on_top_of_another_one_is_refused(image, arguments, base):
+    run = image(DOCKERFILE, *arguments, base=base and BASE.replace('gcc-13 ', 'gcc-12 '))
+    assert run.returncode and "wasn't built from the current engine/docker/Dockerfile" in run.stderr
+
+
+@pytest.mark.parametrize('base, accepted', [('the same', True), ('another', False), (None, False)])
+def test_bambu_studios_image_is_checked_too(image, base, accepted):
+    run = image(None, 'some-image', base={'the same': BASE, 'another': BASE + '\n', None: None}[base], script='docker/check.sh')
+    assert (run.returncode == 0) == accepted, run.stderr
+    assert accepted or "wasn't built from the current engine/docker/Dockerfile" in run.stderr
+    run = image(None, 'some-image', script='docker/check.sh', sudo='echo no docker here >&2; exit 1')
+    assert run.returncode and 'no docker here' in run.stderr and 'Build it' not in run.stderr
+
+
+@pytest.mark.parametrize('path, arguments', [('engine/build-deps.sh', ['x86_64']), ('engine/build-engine.sh', ['aarch64']), ('engine/tests/eigen-parity.sh', []),
+                                             ('engine/x86-conversions/test.sh', []), ('engine/tools/try-x86.sh', ['.'])])
+def test_every_script_that_uses_bambu_studios_image_checks_it(tmp_path, path, arguments):
+    for name in (path, 'engine/docker/check.sh', 'engine/docker/Dockerfile'):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ORCA.parents[1] / name, tmp_path / name)
+    program(tmp_path / 'build/glibc/libpandy-x86libm.a', '')
+    program(tmp_path / 'bin/sudo', f'#!/bin/sh\necho "$@" >> {tmp_path}/ran\necho unknown\n')
+    program(tmp_path / 'bin/qemu', '')
+    run = subprocess.run(['bash', tmp_path / path, *arguments], capture_output=True, text=True,
+                         env={**os.environ, 'PATH': f'{tmp_path}/bin:{os.environ["PATH"]}', 'PANDY_QEMU': f'{tmp_path}/bin/qemu', 'STUDIO_IMAGE': 'my-image'})
+    assert run.returncode and "The image my-image wasn't built from the current engine/docker/Dockerfile" in run.stderr
+    assert len((tmp_path / 'ran').read_text().splitlines()) == 1  # the look into the image, and nothing after it
+
+
+def test_no_other_script_uses_bambu_studios_image():
+    engine = ORCA.parent
+    users = {p.relative_to(engine).as_posix() for p in engine.rglob('*.sh') if re.search(r'STUDIO_IMAGE|docker run[^#]*pandy-studio-build', p.read_text())}
+    assert users == {'build-deps.sh', 'build-engine.sh', 'tests/eigen-parity.sh', 'x86-conversions/test.sh', 'tools/try-x86.sh'}
+
+
+def test_both_images_keep_their_dockerfile():
+    for text, name in ((BASE, 'studio'), (DOCKERFILE, 'orca')):
+        assert f'COPY Dockerfile /etc/pandy-{name}-Dockerfile\n' in text and f'grep -qx "ARG SNAPSHOT=$SNAPSHOT" /etc/pandy-{name}-Dockerfile' in text
 
 
 @pytest.mark.parametrize('arguments', [['some-image'], []], ids=['from outside', 'from inside'])
@@ -778,7 +847,7 @@ def test_an_image_with_other_packages_is_refused(image, arguments, packages, acc
 @pytest.mark.parametrize('end', ['', '\n', '\n\n', '\n# \n\n'])
 def test_how_the_dockerfile_ends_does_not_matter(image, tmp_path, end):
     text = DOCKERFILE.rstrip('\n') + end
-    (tmp_path / 'docker/Dockerfile').write_text(text)
+    (tmp_path / 'engine/orca/docker/Dockerfile').write_text(text)
     for arguments in (['some-image'], []):
         run = image(text, *arguments)
         assert run.returncode == 0, run.stderr
@@ -786,7 +855,7 @@ def test_how_the_dockerfile_ends_does_not_matter(image, tmp_path, end):
 
 
 def test_an_empty_list_of_packages_lets_nothing_through(image, tmp_path):
-    (tmp_path / 'docker/packages.txt').write_text('')  # as after a list that couldn't be made
+    (tmp_path / 'engine/orca/docker/packages.txt').write_text('')  # as after a list that couldn't be made
     run = image(DOCKERFILE, 'some-image')
     assert run.returncode and 'packages.txt is empty' in run.stderr
 

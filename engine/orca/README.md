@@ -36,10 +36,10 @@ Builds default to two concurrent compiler processes. `make` recipes that request
 unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
 another image than `pandy-orca-build`. The image keeps a copy of the
-`docker/Dockerfile` it was built from. The build scripts, `smoke.py` and
-`tests/eigen-parity.sh` refuse an image whose copy isn't the current one, or that
-lacks a package of `docker/packages.txt`; most of those come from the
-`pandy-studio-build` image below it. After a change to either Dockerfile, build
+`docker/Dockerfile` it was built from, and of the `../docker/Dockerfile` of the
+image below it. The build scripts, `smoke.py` and `tests/eigen-parity.sh` refuse
+an image whose copies aren't the current ones, or that lacks a package of
+`docker/packages.txt`. After a change to either Dockerfile, build
 the images again and write the list anew:
 
 ```sh
@@ -110,7 +110,7 @@ Eigen 5 needs three more, because its NEON code differs from its SSE2 code:
   onto the low one, (a0+a2)+(a1+a3). `no-fma.h` gives NEON the SSE2 order.
 * It gives NEON a two-float half packet, which SSE2 has not. Three-float vectors
   (`Vec3f`: normals, ray directions) were then summed (a0+a1)+a2 instead of
-  a0+(a1+a2). `build-engine.sh` names the full packet as its own half in the
+  a0+(a1+a2). `build-deps.sh` names the full packet as its own half in the
   arm64 dependency tree's installed copy of
   `Eigen/src/Core/arch/NEON/PacketMath.h`, as SSE2 does, and fails if those two
   lines are not found. The pinned Orca source is not changed.

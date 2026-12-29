@@ -1,6 +1,8 @@
 # Orca 2.5.5's Ubuntu 24.04 release reports Clang/LLD 18.1.3 and GCC 14.2.0
 # in its ELF .comment section. Keep this separate from Bambu's GCC 13 image.
-FROM pandy-studio-build
+# check.sh looks at what that one was built from as well, whatever it is called.
+ARG BASE=pandy-studio-build
+FROM $BASE
 # Ubuntu's archive only keeps its newest GCC 14, which is a later build than the
 # release's (4ubuntu2~24.04.1). Take the archive as it was on one day, and bring
 # what the base image already has (libstdc++, libgcc) to that day too.

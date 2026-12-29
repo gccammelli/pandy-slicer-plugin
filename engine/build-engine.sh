@@ -7,10 +7,12 @@ set -euo pipefail
 ARCH=${1:?x86_64 or aarch64}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 JOBS=${JOBS:-10}
+STUDIO_IMAGE=${STUDIO_IMAGE:-pandy-studio-build}
+"$ROOT/engine/docker/check.sh" "$STUDIO_IMAGE"
 EXTRA=""
 [ "$ARCH" = aarch64 ] && EXTRA="-DCMAKE_TOOLCHAIN_FILE=/repo/engine/toolchains/aarch64-linux-gnu.cmake -DPKG_CONFIG_EXECUTABLE=/repo/engine/tools/pkg-config-arm64 -DOPENGL_opengl_LIBRARY=/usr/lib/x86_64-linux-gnu/libOpenGL.so -DOPENGL_glx_LIBRARY=/usr/lib/x86_64-linux-gnu/libGLX.so -DOPENGL_gl_LIBRARY=/usr/lib/x86_64-linux-gnu/libGL.so -DOPENGL_egl_LIBRARY=/usr/lib/x86_64-linux-gnu/libEGL.so -DPANDY_STATIC_EXE=ON -DPANDY_STUB_LIBDIR=/repo/build/aarch64/engine/stub-libs -DwxWidgets_CONFIG_EXECUTABLE=/repo/build/aarch64/deps/destdir/usr/local/bin/wx-config -DOPENSSL_ROOT_DIR=/opt/arm64-glib/usr -DOPENSSL_INCLUDE_DIR=/opt/arm64-glib/usr/include -DPANDY_EXTRA_INCLUDES=/opt/arm64-glib/usr/include,/opt/arm64-glib/usr/include/aarch64-linux-gnu -DOPENSSL_CRYPTO_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcrypto.a -DOPENSSL_SSL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libssl.a -DCURL_LIBRARY=/opt/arm64-glib/usr/lib/aarch64-linux-gnu/libcurl.a -DCURL_INCLUDE_DIR=/opt/arm64-glib/usr/include"
 # Upstream compiles the time of the build in; CMake takes the release's own instead, so the same build gives the same file.
-sudo -n docker run --rm -u "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH="$(git -C "$ROOT/third_party/bambustudio" log -1 --format=%ct)" -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
+sudo -n docker run --rm -u "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH="$(git -C "$ROOT/third_party/bambustudio" log -1 --format=%ct)" -v "$ROOT:/repo" -w /repo "$STUDIO_IMAGE" bash -c "
   set -e
   [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
   if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi

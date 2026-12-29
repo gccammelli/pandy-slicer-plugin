@@ -41,3 +41,6 @@ RUN cd /tmp && [ "$(dpkg-query -W -f '${Version}' g++-13-aarch64-linux-gnu)" = 1
     && echo "28b2d9cbb658816a6d837192cb962e3af749cfb9770befd35c91163a6b6854a0  $(ls gcc-13-plugin-dev-*.deb)" | sha256sum -c - \
     && for d in *.deb; do dpkg -x $d /opt/gcc-plugin; done \
     && rm -f *.deb && rm -rf /var/lib/apt/lists/*
+# For check.sh: what this image was built from. With another day as a build argument that wouldn't be true.
+COPY Dockerfile /etc/pandy-studio-Dockerfile
+RUN chmod 644 /etc/pandy-studio-Dockerfile && grep -qx "ARG SNAPSHOT=$SNAPSHOT" /etc/pandy-studio-Dockerfile

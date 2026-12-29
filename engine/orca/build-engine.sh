@@ -23,13 +23,6 @@ sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id
   export CC=clang-18 CXX=clang++-18
   [ $ARCH = aarch64 ] && export CC=/repo/engine/orca/cc-aarch64 CXX=/repo/engine/orca/cxx-aarch64
   B=build/orca/$ARCH/engine
-  # Upstream's configure copies the GUI's FFmpeg libraries next to the binary; the engine never links them, so
-  # empty placeholders stand in (the desktop app's video player is the only user).
-  L=/repo/build/orca/$ARCH/deps/destdir/usr/local/lib
-  for f in libavformat.so libavformat.so.61 libavformat.so.61.1.100 libavcodec.so libavcodec.so.61 libavcodec.so.61.3.100 libavutil.so libavutil.so.59 libavutil.so.59.8.100 \
-    libswscale.so libswscale.so.8 libswscale.so.8.1.100 libswresample.so libswresample.so.5 libswresample.so.5.1.100; do
-    [ -e \$L/\$f ] || : > \$L/\$f
-  done
   # arm64 has no fontconfig (system font lookup, used by the GUI's text tool) and no X11 (named by OCCT's display
   # library, which STEP import pulls in): empty archives stand in for them, so their functions become traps.
   if [ $ARCH = aarch64 ]; then mkdir -p \$B/stub-libs; for l in fontconfig X11; do [ -f \$B/stub-libs/lib\$l.a ] || aarch64-linux-gnu-ar rc \$B/stub-libs/lib\$l.a; done; fi
@@ -41,13 +34,6 @@ sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id
     rm -rf glibc-2.39 && tar xf glibc-2.39.tar.xz  # one that is there may be half unpacked
     GLIBC_SRC=/repo/build/glibc/glibc-2.39 bash /repo/engine/x86-libm/build.sh
     cd /repo
-  fi
-  # arm64: Eigen 5 gives NEON a two-float half packet, which x86-64 has not. With it a three-float vector is
-  # summed (a0+a1)+a2 instead of a0+(a1+a2). Name the full packet as its own half, as SSE does (README.md).
-  if [ $ARCH = aarch64 ]; then
-    H=/repo/build/orca/aarch64/deps/destdir/usr/local/include/eigen3/Eigen/src/Core/arch/NEON/PacketMath.h
-    sed -i 's/typedef Packet2f half;/typedef Packet4f half;/; s/using half = Packet2f;/using half = Packet4f;/' \$H
-    [ \$(grep -c 'typedef Packet4f half;\|using half = Packet4f;' \$H) = 2 ] || { echo 'Eigen NEON half-packet change did not apply' >&2; exit 1; }
   fi
   if [ ! -f \$B/build.ninja ]; then
     cmake -S third_party/orcaslicer -B \$B -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \

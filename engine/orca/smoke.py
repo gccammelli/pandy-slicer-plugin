@@ -69,11 +69,8 @@ candidate = args.runner != 'reference'
 if candidate:
     arch = 'x86_64' if args.runner == 'engine' else 'aarch64'
     package = base / arch / 'package'
-    checked = made_from.check('engine', arch)
-    official.make_package(package, base / arch / 'engine/pandy-engine', reference / 'resources')
-    program = official.digest(package / 'bin/pandy-engine')
-    if program != checked:
-        raise SystemExit('The engine changed while it was copied.')
+    official.make_package(package, reference / 'resources')
+    program = made_from.copy_engine(arch, package / 'bin/pandy-engine')
     command = [*(['qemu-aarch64-static'] if arch == 'aarch64' else []), str(package / 'bin/pandy-engine')]
 else:
     command = [str(reference / 'AppRun')]

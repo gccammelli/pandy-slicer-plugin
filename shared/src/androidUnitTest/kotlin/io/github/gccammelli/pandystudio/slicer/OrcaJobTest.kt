@@ -28,7 +28,10 @@ class OrcaJobTest {
     }
 
     /** The X1 Carbon's own G-code, sliced with [overrides]: the time-lapse G-code before and after. */
-    private fun timelapse(vararg overrides: Pair<String, String>, template: String? = null): Pair<String, String> {
+    private fun timelapse(vararg overrides: Pair<String, String>, template: String? = null) = printerSetting("time_lapse_gcode", *overrides, template = template)
+
+    /** What the X1 Carbon's printer file says for [key], before and after. */
+    private fun printerSetting(key: String, vararg overrides: Pair<String, String>, template: String? = null): Pair<String, String> {
         val fixture = Json.parseToJsonElement(javaClass.classLoader!!.getResourceAsStream("orca-job-parity.json")!!
             .bufferedReader().use { it.readText() }).jsonObject
         val profiles = fixture.getValue("profiles").jsonObject
@@ -37,7 +40,7 @@ class OrcaJobTest {
         val job = SliceJob(byteArrayOf(1), "Bambu Lab X1 Carbon 0.4 nozzle", "0.20mm Standard @BBL X1C", listOf("Bambu PLA Basic @BBL X1C"),
             overrides.associate { (k, v) -> k to Setting.One(v) }, printerIncludes = includes)
         fun gcode(files: Map<String, ByteArray>) = Json.parseToJsonElement(files.getValue("machine.json").decodeToString())
-            .jsonObject.getValue("time_lapse_gcode").jsonPrimitive.content
+            .jsonObject.getValue(key).jsonPrimitive.content
         return gcode(job.resolvedFiles(library)) to gcode(OrcaJob.files(job, library))
     }
 
@@ -57,6 +60,13 @@ class OrcaJobTest {
         // It ends above the layer, so Orca names the height itself.
         val above = "M622 J1\nG1 Z{max_layer_z + 3.0} F1200\nM623"
         assertEquals(above to above, timelapse("timelapse_type" to "1", template = above))
+    }
+
+    @Test fun theFirstLayerScanIsSwitchedOffInThePrinterWhereTheJobAsksForIt() {
+        assertEquals("1" to "0", printerSetting("scan_first_layer", "print_sequence" to "by object", "scan_first_layer" to "0"))
+        // Never on, and never by itself.
+        for (settings in listOf(emptyArray(), arrayOf("print_sequence" to "by object"), arrayOf("scan_first_layer" to "1")))
+            assertEquals("1" to "1", printerSetting("scan_first_layer", *settings), settings.toList().toString())
     }
 
     @Test fun substitutedSettingsCannotBeAcceptedAsSuccessfulSlices() {

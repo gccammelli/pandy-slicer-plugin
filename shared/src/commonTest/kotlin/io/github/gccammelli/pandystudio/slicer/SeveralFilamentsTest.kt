@@ -24,7 +24,7 @@ class SeveralFilamentsTest {
         "profiles/BBL/thick.json" -> """{"name":"Thick","type":"filament","filament_prime_volume":["70"],"filament_prime_volume_nc":["60"]}"""
         else -> null
     } })
-    private fun job(vararg filaments: String, printer: String = "One", map: List<Int>? = null, overrides: Map<String, Setting> = emptyMap(), own: Boolean = false) =
+    private fun job(vararg filaments: String, printer: String = "One", map: List<Int>? = null, overrides: List<Map<String, Setting>> = emptyList(), own: Boolean = false) =
         SliceJob(byteArrayOf(1), printer, "Q", filaments.toList(), filamentOverrides = overrides, plateHeight = 20.0, filamentMap = map, ownLayers = own)
     private fun back(job: SliceJob) = job.arguments(library).single { it.startsWith("--wipe-tower-y=") }.substringAfter('=').toInt()
 
@@ -56,6 +56,30 @@ class SeveralFilamentsTest {
             assertFailsWith<IllegalArgumentException>(bad) { parse(""","filament_map":$bad""") }
     }
 
+    private val settings = Schema(mapOf("nozzle_temperature" to OptionDef("coInts"), "post_process" to OptionDef("coStrings")), Layout(emptyList(), emptyList()))
+    private fun changed(overrides: String) =
+        PluginJob.parse("""{"version":1,"printer":"One","process":"Q","filaments":["F","Thick"],"filament_overrides":$overrides}""", byteArrayOf(1), settings)
+    private fun temperatures(job: SliceJob) = listOf(1, 2).map { n ->
+        Regex(""""nozzle_temperature": \[\s*"(\d+)"""").find(job.resolvedFiles(library).getValue("filament$n.json").decodeToString())?.groupValues?.get(1)
+    }
+
+    @Test fun eachFilamentHasSettingsOfItsOwn() {
+        assertEquals(listOf("215", "250"), temperatures(changed("""[{"nozzle_temperature":["215"]},{"nozzle_temperature":["250"]}]""")))
+        assertEquals(listOf(null, "250"), temperatures(changed("""[{},{"nozzle_temperature":["250"]}]""")))
+        assertEquals(listOf("215", "215"), temperatures(changed("""{"nozzle_temperature":["215"]}""")), "one object is for all filaments")
+        assertEquals(changed("{}"), parse("", """["F","Thick"]""").copy(printer = "One"), "none changed")
+        assertNotEquals(changed("""[{},{"nozzle_temperature":["250"]}]"""), changed("""[{"nozzle_temperature":["250"]},{}]"""))
+    }
+
+    @Test fun settingsThatDontFitTheFilamentsOrAreBlockedAreRefused() {
+        for (bad in listOf("[]", "[{}]", "[{},{},{}]", "[{},null]", """[{},"x"]""", "null", "\"x\"", """[{},{"post_process":["x"]}]""", """[{"unknown":["1"]},{}]"""))
+            assertFailsWith<Exception>(bad) { changed(bad) }
+        assertFailsWith<IllegalArgumentException> { job("F", "F", overrides = listOf(emptyMap())) }
+        assertFailsWith<IllegalArgumentException>("also when the job wasn't parsed") {
+            job("F", "F", overrides = listOf(emptyMap(), mapOf("post_process" to Setting.One("x")))).resolvedFiles(library)
+        }
+    }
+
     @Test fun onlyAPrinterWithTwoNozzlesTakesAMap() {
         job("F", "F", printer = "Two", map = listOf(1, 2)).checkNozzles(library)
         assertEquals("The printer has one nozzle for all filaments.", assertFailsWith<IllegalArgumentException> { job("F", "F", map = listOf(1, 1)).checkNozzles(library) }.message)
@@ -65,7 +89,8 @@ class SeveralFilamentsTest {
         assertEquals(220, back(job("F", "F")), "two ordinary filaments: the place they always had")
         assertTrue(back(job("F", "Thick")) < 220)
         assertTrue(back(job("F", "Thick")) > back(job("Thick", "Thick")), "each filament counts with its own volume")
-        assertEquals(back(job("Thick", "Thick")), back(job("F", "F", overrides = mapOf("filament_prime_volume" to Setting.Many(listOf("70"))))), "a user's change goes first")
+        assertEquals(back(job("Thick", "Thick")), back(job("F", "F", overrides = List(2) { mapOf("filament_prime_volume" to Setting.Many(listOf("70"))) })), "a user's change goes first")
+        assertEquals(back(job("F", "Thick")), back(job("F", "F", overrides = listOf(emptyMap(), mapOf("filament_prime_volume" to Setting.Many(listOf("70")))))), "for its own filament only")
         assertTrue(back(job("F", "F", "F")) < 220)
         assertTrue(back(job("F", "F", printer = "Rack")) < back(job("F", "F", printer = "Two")), "changing between an extruder's own nozzles primes more")
         assertTrue(back(job("F", "F", "F", "F", own = true)) < back(job("F", "F", "F", "F")), "thin layers of its own need more passes")

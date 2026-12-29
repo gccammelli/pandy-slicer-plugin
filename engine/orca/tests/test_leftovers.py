@@ -84,6 +84,15 @@ def test_no_checksum_from_a_disk_that_is_too_small(archive, room, monkeypatch):
     assert [p.name for p in archive.parent.iterdir()] == [archive.name]
 
 
+@pytest.mark.parametrize('enough', [0, 1, 2])
+def test_no_checksum_if_there_was_too_little_room_at_any_time(archive, enough, monkeypatch):
+    """Also if both extractions agree: a large file may have been left out, and room for small ones be left."""
+    room = iter([10 ** 9] * enough + [archive.stat().st_size - 1])
+    monkeypatch.setattr(shutil, 'disk_usage', lambda _: SimpleNamespace(free=next(room)))
+    with pytest.raises(SystemExit, match='disk is full'):
+        reference.checksum(archive)
+
+
 def test_the_checksum_does_not_depend_on_the_umask(archive):
     before = os.umask(0o022)
     try:
@@ -239,23 +248,60 @@ def edit(path, **changes):
     path.write_text(json.dumps(json.loads(path.read_text()) | changes))
 
 
-def other_gcode(cube):
-    with zipfile.ZipFile(cube / 'reference/out.gcode.3mf', 'w') as z:
-        z.writestr('Metadata/plate_1.gcode', 'G1 X2')
+def gcode(*plates, also_record=False):
+    """The reference with other plates: (name, text), or a name alone to keep that one."""
+    def spoil(cube):
+        file = cube / 'reference/out.gcode.3mf'
+        with zipfile.ZipFile(file) as z:
+            held = {p: z.read(p) if isinstance(p, str) else p[1].encode() for p in plates}
+        with zipfile.ZipFile(file, 'w') as z:
+            z.writestr('Metadata/slice_info.config', '')
+            for p, text in held.items():
+                z.writestr(p if isinstance(p, str) else p[0], text)
+        if also_record:
+            edit(cube / 'reference/validation.json', raw_gcode_sha256={})
+    return spoil
 
 
-def before_programs_were_recorded(cube):
-    record = json.loads((cube / 'reference/validation.json').read_text())
-    del record['program_sha256']
-    (cube / 'reference/validation.json').write_text(json.dumps(record))
+def broken_inside(cube):
+    """A ZIP whose list of files is whole, but not the plate in it."""
+    file = cube / 'reference/out.gcode.3mf'
+    file.write_bytes(file.read_bytes().replace(b'G1 X1', b'G1 X2', 1))
 
 
+def without(key):
+    def spoil(cube):
+        file = cube / 'reference/validation.json'
+        file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text()).items() if k != key}))
+    return spoil
+
+
+def record(text):
+    return lambda cube: (cube / 'reference/validation.json').write_text(text)
+
+
+ONE, TWO = 'Metadata/plate_1.gcode', 'Metadata/plate_2.gcode'
+OTHER = 'not the G-code its run recorded'
 STALE = {
     'another official build': (lambda cube: edit(cube / 'reference/validation.json', program_sha256='0' * 64), 'not from the pinned official Orca'),
-    'an old record': (before_programs_were_recorded, 'not from the pinned official Orca'),
+    'an old record': (without('program_sha256'), 'not from the pinned official Orca'),
     'another version': (lambda cube: edit(cube / 'reference/validation.json', orca_versions=['2.5.4']), 'not from the pinned official Orca'),
     'a refused job': (lambda cube: edit(cube / 'reference/validation.json', ok=False), 'did not accept'),
-    'other G-code': (other_gcode, 'not the G-code its run recorded'),
+    'other G-code': (gcode((ONE, 'G1 X2')), OTHER),
+    'an extra plate': (gcode(ONE, (TWO, 'G1 X2')), OTHER),
+    'a missing plate': (gcode(), OTHER),
+    'another plate instead': (gcode((TWO, 'G1 X2')), OTHER),
+    'no plates, and none on record': (gcode(also_record=True), OTHER),
+    'not a ZIP': (lambda cube: (cube / 'reference/out.gcode.3mf').write_text('broken'), OTHER),
+    'a ZIP that is cut off': (lambda cube: os.truncate(cube / 'reference/out.gcode.3mf', 80), OTHER),
+    'a ZIP that is broken inside': (broken_inside, OTHER),
+    'a record without plates': (without('raw_gcode_sha256'), OTHER),
+    'a record without inputs': (without('input_sha256'), 'changed since the official run'),
+    'a record without versions': (without('orca_versions'), 'not from the pinned official Orca'),
+    'a record without a verdict': (without('ok'), 'did not accept'),
+    'an empty record': (record(''), 'is broken'),
+    'a record that is cut off': (record('{"ok": tr'), 'is broken'),
+    'a record that is something else': (record('[]'), 'is broken'),
     'no record': (lambda cube: (cube / 'reference/validation.json').unlink(), 'has not sliced'),
     'no G-code': (lambda cube: (cube / 'reference/out.gcode.3mf').unlink(), 'has not sliced'),
 }
@@ -287,6 +333,14 @@ def test_an_official_run_with_other_inputs_is_refused(workspace):
     (workspace / 'build/orca/smoke/cube/input/process.json').write_text('{}')
     run = script(workspace, GENERATE)
     assert run.returncode and 'process.json of cube changed since the official run' in run.stderr
+
+
+@pytest.mark.parametrize('spoil', [lambda job: (job / 'model.3mf').write_text('broken'), shutil.rmtree], ids=['a broken model', 'no inputs'])
+def test_inputs_that_cannot_be_read_are_refused(workspace, spoil):
+    assert smoke(workspace, 'reference').returncode == 0
+    spoil(workspace / 'build/orca/smoke/cube/input')
+    for run in (script(workspace, GENERATE), script(workspace, 'engine/orca/phone-smoke.py', '--serial', 'none')):
+        assert run.returncode and 'model.3mf' in run.stderr and 'changed since the official run' in run.stderr
 
 
 def test_a_model_counts_by_what_is_in_it(tmp_path):

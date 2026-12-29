@@ -114,8 +114,8 @@ before anything else after an Eigen update.
 1. Check that the upstream release is published and set its tag, commit, AppImage
    URL and SHA-256 in `source.json`. Then set `extracted_sha256` to what
    `reference.py --checksum` prints: every use of the official build checks the
-   whole extracted folder against it. It needs room for two extractions, 1.3 GB
-   for 2.5.5.
+   whole extracted folder against it. It needs room for two extractions
+   and the AppImage once more, 1.5 GB for 2.5.5.
 2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
    `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
    `.comment` section. Start-up code that newly calls the desktop GUI needs an

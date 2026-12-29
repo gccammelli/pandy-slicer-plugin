@@ -1,5 +1,7 @@
 # Pandy Slicer plugin
 
+[![CodeRabbit reviews](https://img.shields.io/coderabbit/prs/github/gccammelli/pandy-slicer-plugin?label=CodeRabbit%20reviews)](https://coderabbit.ai)
+
 **Bambu Studio's and OrcaSlicer's slicers, on your phone, for [Pandy](https://github.com/gccammelli/pandy).**
 The plugin has no screen of its own. Pandy's Studio tab is the editor: it opens the model, arranges the plate, chooses
 printer, filaments and settings, and asks this plugin to slice. The plugin runs the slicer on the phone, offline, checks

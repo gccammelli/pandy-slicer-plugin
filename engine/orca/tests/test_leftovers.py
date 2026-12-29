@@ -13,6 +13,7 @@ import pytest
 ORCA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ORCA))
 import checkout
+import made_from
 import reference
 
 APPIMAGE = '''#!/bin/sh
@@ -38,6 +39,11 @@ def archive(tmp_path):
     return folder / 'OrcaSlicer.AppImage'
 
 
+def pinned(archive):
+    """source.json's entry for [archive]."""
+    return {'sha256': reference.digest(archive), 'extracted_sha256': reference.checksum(archive)}
+
+
 def relink(link):
     link.unlink()
     link.symlink_to('resources/one')
@@ -49,25 +55,56 @@ DAMAGE = {
     'a file too many': lambda root: (root / 'resources/three').touch(),
     'another link': lambda root: relink(root / 'start'),
     'a program that cannot run': lambda root: (root / 'AppRun').chmod(0o644),
+    'a folder too many': lambda root: (root / 'more').mkdir(),
+    'something that is no file': lambda root: os.mkfifo(root / 'pipe'),
+    'no word on where it is from': lambda root: (root.parent / reference.MADE_FROM).unlink(),
+    'from another AppImage': lambda root: (root.parent / reference.MADE_FROM).write_text('0' * 64),
 }
 
 
 @pytest.mark.parametrize('kind', DAMAGE)
 def test_a_damaged_extraction_is_refused_and_made_anew(archive, kind):
-    whole = reference.checksum(archive)
-    root = reference.extract(archive, whole)
-    reference.verify(root, whole)
+    pin = pinned(archive)
+    root = reference.extract(archive, pin)
+    reference.verify(root, pin)
+    before = (root / 'AppRun').stat().st_ino
+    assert (reference.extract(archive, pin) / 'AppRun').stat().st_ino == before  # a whole one is kept
+    keep = (root / 'AppRun').open()  # so that its number isn't given out again
     DAMAGE[kind](root)
     with pytest.raises(SystemExit, match='not the pinned official Orca'):
-        reference.verify(root, whole)
-    assert reference.tree(reference.extract(archive, whole)) == whole
+        reference.verify(root, pin)
+    assert (reference.extract(archive, pin) / 'AppRun').stat().st_ino != before
+    keep.close()
+    reference.verify(root, pin)
+
+
+def test_a_new_appimage_with_the_old_checksum_of_its_content_is_refused(archive):
+    """As when source.json names a release that was published again, and extracted_sha256 was forgotten."""
+    old = pinned(archive)
+    root = reference.extract(archive, old)
+    archive.write_text(APPIMAGE.replace('echo one', 'echo new'))
+    pin = old | {'sha256': reference.digest(archive)}
+    for _ in range(2):
+        with pytest.raises(SystemExit, match='not the pinned official Orca'):
+            reference.verify(root, pin)
+        with pytest.raises(SystemExit, match='not what source.json says'):
+            reference.extract(archive, pin)
+
+
+def test_only_the_pinned_appimage_is_extracted(archive):
+    pin = pinned(archive)
+    archive.write_text(APPIMAGE + '# another\n')
+    with pytest.raises(SystemExit, match='OrcaSlicer.AppImage is not the pinned official Orca'):
+        reference.extract(archive, pin)
 
 
 def test_an_extraction_that_stopped_halfway_is_refused(archive):
-    whole = reference.checksum(archive)
+    pin = pinned(archive)
+    (reference.extract(archive, pin) / 'AppRun').unlink()  # there was a whole one before
     (archive.parent / 'full').touch()  # the stand-in leaves a file out and reports success, as an AppImage does on a full disk
     with pytest.raises(SystemExit, match='Is the disk full'):
-        reference.extract(archive, whole)
+        reference.extract(archive, pin)
+    assert not (archive.parent / reference.MADE_FROM).exists()
 
 
 @pytest.mark.parametrize('room', [0, 1, 2, 3, 4])
@@ -108,12 +145,14 @@ def test_the_package_uses_the_pinned_resources_whatever_was_there(tmp_path, left
     for folder, release in ((pinned, '2.5.5'), (old, '2.5.4')):
         folder.mkdir()
         (folder / 'release').write_text(release)
-    package.mkdir()
+    if left != 'nothing':
+        (package / 'pandy').mkdir(parents=True)
     if left == 'copy':  # package.py makes one
         shutil.copytree(old, package / 'resources')
     elif left != 'nothing':
         (package / 'resources').symlink_to(old if left == 'link' else tmp_path / 'gone')
-    reference.link_resources(package, pinned)
+    reference.make_package(package, pinned / 'release', pinned)
+    assert sorted(p.name for p in package.iterdir()) == ['bin', 'resources'] and [p.name for p in (package / 'bin').iterdir()] == ['pandy-engine']
     assert (package / 'resources/release').read_text() == '2.5.5'
     assert (old / 'release').read_text() == '2.5.4'
 
@@ -151,6 +190,20 @@ def test_another_commit_or_a_change_in_the_checkout_is_refused(source):
         checkout.verify(folder.parent, pinned)
 
 
+def test_an_ignored_file_in_the_checkout_is_refused(source):
+    """Orca's .gitignore covers some profiles; one that an earlier release left would be read like the others."""
+    folder, _ = source
+    (folder / '.gitignore').write_text('**/process_full/\n')
+    git(folder, 'add', '.')
+    git(folder, 'commit', '-qm', 'ignore')
+    commit = git(folder, 'rev-parse', 'HEAD')
+    checkout.verify(folder, commit)
+    (folder / 'process_full').mkdir()
+    (folder / 'process_full/old.json').touch()
+    with pytest.raises(SystemExit, match='has changes'):
+        checkout.verify(folder, commit)
+
+
 def test_a_clone_that_was_broken_off_is_refused_with_what_to_do(tmp_path):
     git(tmp_path, 'init', '-q')
     with pytest.raises(SystemExit, match='has no commit; remove it'):
@@ -164,7 +217,7 @@ def test_the_fixture_and_the_plates_refuse_another_checkout(tmp_path, source, sc
     folder, (old, pinned) = source
     git(folder, 'checkout', '-q', old)
     root = ORCA.parents[1]
-    for path in ('engine/orca/reference.py', 'engine/orca/checkout.py', script):
+    for path in ('engine/orca/reference.py', 'engine/orca/checkout.py', 'engine/orca/made_from.py', script):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / path, tmp_path / path)
     (tmp_path / 'equivalence').symlink_to(root / 'equivalence')
@@ -178,7 +231,7 @@ def test_the_fixture_and_the_plates_refuse_another_checkout(tmp_path, source, sc
 
 STUBS = {  # instead of the real presets and models; compare.py is the real one
     '__init__': '',
-    'profiles': 'def Presets(folder): return folder\n',
+    'profiles': 'class Presets:\n    def __init__(self, folder): pass\n    def includes(self, name): return {}\n',
     'safety': 'def problems(file): return []\n',
     'cases': """
 import json, zipfile
@@ -190,7 +243,7 @@ def materialise(case, folder):
     (folder / 'case.json').write_text(json.dumps(case))
     with zipfile.ZipFile(folder / 'model.3mf', 'w') as z:
         z.writestr('3D/3dmodel.model', 'a cube')
-    return []
+    return ["--strict"]
 """}
 SLICER = f"""#!{sys.executable}
 import hashlib, json, sys, zipfile
@@ -217,7 +270,8 @@ def workspace(tmp_path, source):
     """A workspace in which smoke.py runs as it is, with small stand-ins for the slicers and the image check."""
     folder, (_, pinned) = source
     root = ORCA.parents[1]
-    for path in ('engine/orca/reference.py', 'engine/orca/checkout.py', 'engine/orca/smoke.py', 'engine/orca/phone-smoke.py', GENERATE):
+    for path in ('engine/orca/reference.py', 'engine/orca/checkout.py', 'engine/orca/made_from.py', 'engine/orca/smoke.py', 'engine/orca/phone-smoke.py', GENERATE,
+                 'engine/orca/docker/Dockerfile', 'engine/orca/docker/packages.txt'):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / path, tmp_path / path)
     package = tmp_path / 'equivalence/pandy_equiv'
@@ -229,11 +283,18 @@ def workspace(tmp_path, source):
     official = tmp_path / 'build/orca/reference/squashfs-root'
     (official / 'resources/profiles').mkdir(parents=True)
     program(official / 'AppRun', SLICER)
-    program(tmp_path / 'build/orca/x86_64/engine/pandy-engine', SLICER)
     lock = json.loads((ORCA / 'source.json').read_text())
     lock |= {'tag': 'v2.5.5', 'commit': pinned, 'reference': lock['reference'] | {'extracted_sha256': reference.tree(official)}}
+    (official.parent / reference.MADE_FROM).write_text(lock['reference']['sha256'])
     (tmp_path / 'engine/orca/source.json').write_text(json.dumps(lock))
+    build(tmp_path)
     return tmp_path
+
+
+def build(workspace):
+    made_from.start('engine', 'x86_64', workspace)
+    program(workspace / 'build/orca/x86_64/engine/pandy-engine', SLICER)
+    made_from.done('engine', 'x86_64', workspace)
 
 
 def script(workspace, path, *arguments):
@@ -286,6 +347,9 @@ STALE = {
     'another official build': (lambda cube: edit(cube / 'reference/validation.json', program_sha256='0' * 64), 'not from the pinned official Orca'),
     'an old record': (without('program_sha256'), 'not from the pinned official Orca'),
     'another version': (lambda cube: edit(cube / 'reference/validation.json', orca_versions=['2.5.4']), 'not from the pinned official Orca'),
+    'another image': (lambda cube: edit(cube / 'reference/validation.json', image_sha256='0' * 64), 'made in another image'),
+    'a record without an image': (without('image_sha256'), 'made in another image'),
+    'inputs that are a list': (lambda cube: edit(cube / 'reference/validation.json', input_sha256=['model.3mf']), 'is broken'),
     'a refused job': (lambda cube: edit(cube / 'reference/validation.json', ok=False), 'did not accept'),
     'other G-code': (gcode((ONE, 'G1 X2')), OTHER),
     'an extra plate': (gcode(ONE, (TWO, 'G1 X2')), OTHER),
@@ -317,6 +381,128 @@ def test_an_official_run_that_is_not_the_pinned_releases_is_refused(workspace, k
     for run in (smoke(workspace, 'engine'), script(workspace, GENERATE),
                 script(workspace, 'engine/orca/phone-smoke.py', '--serial', 'none')):
         assert run.returncode and message in run.stderr and 'Run smoke.py reference --case cube' in run.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may read everything')
+@pytest.mark.parametrize('file, message', [('reference/validation.json', 'is broken'), ('reference/out.gcode.3mf', OTHER), ('input/process.json', 'process.json of cube changed')])
+def test_an_official_run_that_may_not_be_read_is_refused(workspace, file, message):
+    assert smoke(workspace, 'reference').returncode == 0
+    (workspace / 'build/orca/smoke/cube' / file).chmod(0)
+    run = script(workspace, GENERATE)
+    assert run.returncode and message in run.stderr and 'Run smoke.py reference --case cube' in run.stderr
+
+
+def test_an_official_run_with_other_arguments_is_refused(workspace):
+    assert smoke(workspace, 'reference').returncode == 0
+    stubs = workspace / 'equivalence/pandy_equiv/cases.py'
+    stubs.write_text(stubs.read_text().replace('"--strict"', '"--other"'))
+    run = smoke(workspace, 'engine')
+    assert run.returncode and 'sliced with other arguments. Run smoke.py reference --case cube' in run.stderr
+
+
+# ---- what smoke.py adds up
+
+@pytest.mark.parametrize('kind, kept', [('nothing', True), ('program', False), ('reference', False), ('image', False), ('input', False), ('broken', False)])
+def test_the_summary_only_keeps_what_is_still_about_the_same(workspace, kind, kept):
+    assert smoke(workspace, 'reference').returncode == 0 == smoke(workspace, 'engine').returncode
+    base = workspace / 'build/orca'
+    summary = base / 'engine-smoke.json'
+    entry = json.loads(summary.read_text())['cube']
+    shutil.copytree(base / 'smoke/cube/input', base / 'smoke/gear/input')  # as if gear had been run before, on its own
+    entry |= {f'{kind}_sha256': 'another'} if kind != 'nothing' else {}
+    summary.write_text(json.dumps({'gear': entry}) if kind != 'broken' else '{"gear": ')
+    assert smoke(workspace, 'engine').returncode == 0
+    assert ('gear' in json.loads(summary.read_text())) == kept
+
+
+# ---- the engine
+
+ENGINE = 'build/orca/x86_64/engine'
+OLD_ENGINE = {
+    'no record': lambda root: (root / ENGINE / made_from.RECORD).unlink(),
+    'a broken record': lambda root: (root / ENGINE / made_from.RECORD).write_text('{'),
+    'a build that was broken off': lambda root: edit(root / ENGINE / made_from.RECORD, done=False),
+    'another binary': lambda root: program(root / ENGINE / 'pandy-engine', SLICER + '# older'),
+    'no binary': lambda root: (root / ENGINE / 'pandy-engine').unlink(),
+    'another Dockerfile': lambda root: (root / 'engine/orca/docker/Dockerfile').write_text('FROM another'),
+    'a new source file': lambda root: (root / 'engine/new.c').touch(),
+}
+
+
+@pytest.mark.parametrize('kind', OLD_ENGINE)
+def test_an_engine_from_something_else_is_refused(workspace, kind):
+    OLD_ENGINE[kind](workspace)
+    run = smoke(workspace, 'engine')
+    assert run.returncode and 'not a finished build of the pinned Orca' in run.stderr and 'build-engine.sh x86_64' in run.stderr
+
+
+def test_an_engine_of_another_release_is_refused(workspace):
+    lock = json.loads((workspace / 'engine/orca/source.json').read_text())
+    made_from.check('engine', 'x86_64', workspace)
+    (workspace / 'engine/orca/source.json').write_text(json.dumps(lock | {'commit': '0' * 40}))
+    with pytest.raises(SystemExit, match='not a finished build'):
+        made_from.check('engine', 'x86_64', workspace)
+
+
+@pytest.mark.parametrize('what', ['deps', 'engine'])
+def test_a_build_folder_is_only_built_on_if_it_is_from_the_same(workspace, what):
+    folder, maths = workspace / 'build/orca/aarch64' / what, workspace / made_from.MATHS
+    program(maths, 'old')
+    made_from.start(what, 'aarch64', workspace)
+    assert maths.exists() == (what == 'deps')
+    (folder / 'half').touch()
+    made_from.start(what, 'aarch64', workspace)
+    assert (folder / 'half').exists()  # goes on where it was broken off
+    with pytest.raises(SystemExit, match='not a finished build'):
+        made_from.check(what, 'aarch64', workspace)
+    (folder / 'pandy-engine').touch()
+    made_from.done(what, 'aarch64', workspace)
+    made_from.check(what, 'aarch64', workspace)
+    program(maths, 'made with it')
+    made_from.start(what, 'aarch64', workspace)
+    assert maths.exists() and (folder / 'half').exists()
+    (workspace / 'engine/orca/cc-aarch64').write_text('another compiler')
+    with pytest.raises(SystemExit, match='changed during the build'):
+        made_from.done(what, 'aarch64', workspace)
+    made_from.start(what, 'aarch64', workspace)
+    assert [p.name for p in folder.iterdir()] == [made_from.RECORD]
+
+
+def test_the_libraries_stay_when_only_the_engine_changes(workspace):
+    both = [made_from.inputs(what, workspace) for what in ('deps', 'engine')]
+    (workspace / 'engine/orca/headless.c').write_text('changed')
+    assert [made_from.inputs(what, workspace) == before for what, before in zip(('deps', 'engine'), both)] == [True, False]
+    (workspace / 'engine/orca/README.md').write_text('changed')
+    (workspace / 'engine/orca/smoke.py').write_text('changed')
+    assert made_from.inputs('deps', workspace) == both[0]
+
+
+def test_the_build_scripts_keep_the_records():
+    deps, engine, package = ((ORCA / name).read_text() for name in ('build-deps.sh', 'build-engine.sh', 'package.py'))
+    order = [text.index(part) for text, parts in ((deps, ('docker/check.sh', 'made_from.py" start deps', 'docker run', 'check-nlopt.sh', 'made_from.py" done deps')),
+                                                  (engine, ('docker/check.sh', 'made_from.py" check deps', 'made_from.py" start engine', 'docker run', 'made_from.py" done engine')))
+             for part in parts]
+    assert order[:5] == sorted(order[:5]) and order[5:] == sorted(order[5:])
+    assert package.index("'check', 'engine', 'aarch64'") < package.index('shutil.copy2(exe')
+
+
+@pytest.mark.parametrize('on_the_phone, accepted', [('this build', True), ('an older build', False), (None, False)])
+def test_phone_smoke_refuses_an_app_that_was_left_on_the_phone(workspace, monkeypatch, on_the_phone, accepted):
+    assert smoke(workspace, 'reference').returncode == 0
+    program(workspace / 'app/build/outputs/apk/debug/app-debug.apk', 'this build')
+    if on_the_phone:
+        (workspace / 'base.apk').write_text(on_the_phone)
+    program(workspace / 'bin/adb', f"""#!/bin/sh
+shift 3
+case "$1" in
+  pm) [ -e {workspace}/base.apk ] && echo package:{workspace}/base.apk ;;
+  sha256sum) sha256sum "$2" ;;
+  *) echo got past the check >&2; exit 1 ;;
+esac
+""")
+    monkeypatch.setenv('PATH', f'{workspace}/bin:{os.environ["PATH"]}')
+    run = script(workspace, 'engine/orca/phone-smoke.py', '--serial', 'some-phone')
+    assert run.returncode and ('got past the check' if accepted else "doesn't have the test app that was built here") in run.stderr
 
 
 def test_an_official_run_with_other_inputs_is_refused(workspace):
@@ -360,23 +546,27 @@ def test_phone_smoke_refuses_another_checkout(workspace, source):
 
 # ---- the build image
 
+DOCKERFILE, PACKAGES = (ORCA / 'docker/Dockerfile').read_text(), (ORCA / 'docker/packages.txt').read_text()
+
+
 @pytest.fixture
 def image(tmp_path):
     """check.sh next to a Dockerfile, with a stand-in for Docker that has an image built from [built_from]."""
     shutil.copytree(ORCA / 'docker', tmp_path / 'docker')
 
-    def check(built_from, *arguments, sudo='shift 5; exec "$@"'):
+    def check(built_from, *arguments, sudo='shift 5; exec "$@"', packages=PACKAGES):
         if built_from is not None:
             (tmp_path / 'copy').write_text(built_from)
         # In place of the image's own files: only the path of the copy differs.
         program(tmp_path / 'bin/cat', f'#!/bin/sh\n[ "$1" = /etc/pandy-orca-Dockerfile ] && exec /bin/cat {tmp_path}/copy\nexec /bin/cat "$@"\n')
+        (tmp_path / 'installed').write_text(packages)
+        program(tmp_path / 'bin/dpkg-query', f'#!/bin/sh\nexec /bin/cat {tmp_path}/installed\n')
         program(tmp_path / 'bin/sudo', f'#!/bin/sh\n{sudo}\n')
         return subprocess.run([tmp_path / 'docker/check.sh', *arguments], capture_output=True, text=True,
                               env={**os.environ, 'PATH': f'{tmp_path}/bin:{os.environ["PATH"]}'})
     return check
 
 
-DOCKERFILE = (ORCA / 'docker/Dockerfile').read_text()
 
 
 @pytest.mark.parametrize('arguments', [['some-image'], []], ids=['from outside', 'from inside'])
@@ -388,6 +578,19 @@ def test_an_image_from_another_dockerfile_is_refused(image, arguments, built_fro
     run = image(built_from, *arguments)
     assert (run.returncode == 0) == accepted, run.stderr
     assert accepted or "wasn't built from the current" in run.stderr
+
+
+@pytest.mark.parametrize('arguments', [['some-image'], []], ids=['from outside', 'from inside'])
+@pytest.mark.parametrize('packages, accepted', [
+    (lambda have: have + 'qemu-user-static 1:8.2.2+ds-0ubuntu1.18\n', True),  # the image with the emulator
+    (lambda have: have.replace('clang-18 1:18.1.3-1ubuntu1\n', 'clang-18 1:18.1.8-1\n'), False),  # changed by hand
+    (lambda have: have.replace('cmake 3.', 'cmake 2.'), False),  # an older image below it
+    (lambda have: have.replace('clang-18 1:18.1.3-1ubuntu1\n', ''), False)], ids=['one more', 'another version', 'an older base', 'one less'])
+def test_an_image_with_other_packages_is_refused(image, arguments, packages, accepted):
+    assert packages(PACKAGES) != PACKAGES
+    run = image(DOCKERFILE, *arguments, packages=packages(PACKAGES))
+    assert (run.returncode == 0) == accepted, run.stderr
+    assert accepted or "doesn't have these packages" in run.stderr
 
 
 def test_the_reason_docker_gives_is_shown(image):

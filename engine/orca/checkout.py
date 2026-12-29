@@ -19,7 +19,7 @@ def verify(source=SOURCE, commit=LOCK['commit']):
     actual = head.stdout.strip()
     if actual != commit:
         raise SystemExit(f'Orca checkout is {actual}; expected {commit}. Refusing to change it.')
-    if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True).strip():
+    if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain', '--untracked-files=all', '--ignored'], text=True).strip():
         raise SystemExit('Orca checkout has changes; refusing to use an unverified source tree.')
 
 

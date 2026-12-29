@@ -37,8 +37,20 @@ unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
 another image than `pandy-orca-build`. The image keeps a copy of the
 `docker/Dockerfile` it was built from. The build scripts, `smoke.py` and
-`tests/eigen-parity.sh` refuse an image whose copy isn't the current one. They
-don't look at the installed packages or at the `pandy-studio-build` image below it.
+`tests/eigen-parity.sh` refuse an image whose copy isn't the current one, or that
+lacks a package of `docker/packages.txt`; most of those come from the
+`pandy-studio-build` image below it. After a change to either Dockerfile, build
+the images again and write the list anew:
+
+```sh
+engine/orca/docker/check.sh --packages pandy-orca-build > engine/orca/docker/packages.txt
+```
+
+The build scripts record in each build folder what it was made from
+(`made_from.py`): the pinned commit, the image and every file in `engine/` that
+has a part in it. They empty a folder that is from something else and build it
+anew, the libraries in about 15 minutes per architecture. `smoke.py` and
+`package.py` refuse an engine without a matching record.
 
 `docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
 (snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
@@ -121,14 +133,13 @@ before anything else after an Eigen update.
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
    entry in `headless.c`, or the engine aborts.
 3. Set the version in `EngineKind.kt` and in the documents that name it.
-4. In a workspace used for an earlier release, move `third_party/orcaslicer` and
-   the `deps` and `engine` folders under `build/orca/<arch>` away: the checkout
-   helper refuses another release's source, and CMake keeps the paths of the
-   last configuration. Run `checkout.py`, then `reference.py`, which replaces an
+4. In a workspace used for an earlier release, move `third_party/orcaslicer`
+   away: the checkout helper refuses another release's source. The build scripts
+   empty the build folders themselves. Run `checkout.py`, then `reference.py`, which replaces an
    outdated AppImage and an extraction that isn't complete. `smoke.py` and the
    job fixture refuse another checkout or reference, `smoke.py` and
    `phone-smoke.py` refuse an official run that isn't the pinned release's or
-   had other inputs, and `smoke.py` replaces
+   had other inputs or another image, and `smoke.py` replaces
    resources that an earlier `package.py` left in the phone build's package.
 5. Run `smoke.py reference --all`, then regenerate the job fixture with
    `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
@@ -211,7 +222,7 @@ python3 engine/orca/phone-smoke.py --serial SERIAL --check server-refusal
 python3 engine/orca/phone-smoke.py --serial SERIAL --check unknown-engine
 ```
 
-The probe is guarded by Android's DUMP permission and accepts only testbed
+`phone-smoke.py` refuses a phone whose app isn't the APK built here. The probe is guarded by Android's DUMP permission and accepts only testbed
 package IDs. It exercises the production Messenger service and never sends a
 file to a printer. Phone evidence is saved under `build/orca/phones/<serial>`.
 Cross-architecture G-code differences are reported explicitly; successful

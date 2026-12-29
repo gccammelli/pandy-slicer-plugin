@@ -14,6 +14,8 @@ EXTRA=""
 python3 "$ROOT/engine/orca/checkout.py"
 ORCA_IMAGE=${ORCA_IMAGE:-pandy-orca-build}
 "$ROOT/engine/orca/docker/check.sh" "$ORCA_IMAGE"
+python3 "$ROOT/engine/orca/made_from.py" check deps "$ARCH"
+python3 "$ROOT/engine/orca/made_from.py" start engine "$ARCH"
 python3 "$ROOT/engine/orca/headers.py"
 sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -w /repo "$ORCA_IMAGE" bash -c "
   set -e
@@ -61,3 +63,4 @@ sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id
     [ \$attempt = 6 ] && { tail -30 \$B/link.log; exit 1; }
   done
   ls -l \$B/pandy-engine"
+python3 "$ROOT/engine/orca/made_from.py" done engine "$ARCH"

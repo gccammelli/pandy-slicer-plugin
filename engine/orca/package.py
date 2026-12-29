@@ -18,6 +18,7 @@ subprocess.run([sys.executable, str(ROOT / 'engine/orca/reference.py')], check=T
 subprocess.run([sys.executable, str(ROOT / 'engine/orca/headers.py')], check=True)
 source = ROOT / 'third_party/orcaslicer'
 exe = ROOT / 'build/orca/aarch64/engine/pandy-engine'
+subprocess.run([sys.executable, str(ROOT / 'engine/orca/made_from.py'), 'check', 'engine', 'aarch64'], check=True)
 header = exe.read_bytes()[:64]
 if header[:5] != b'\x7fELF\x02' or header[18:20] != b'\xb7\x00':
     raise SystemExit('Orca engine is not an ARM64 ELF executable.')

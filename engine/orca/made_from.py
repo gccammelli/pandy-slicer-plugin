@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""What the engine and its libraries were built from. The build scripts keep a record in each build folder, so that nothing
+left from another release, image or version of the scripts is built on, sliced with or packaged.
+
+    made_from.py start deps|engine ARCH    before building: empties the folder unless it was begun from the same
+    made_from.py done deps|engine ARCH     after building
+    made_from.py check deps|engine ARCH    refuses a folder that isn't finished, or from something else"""
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RECORD = 'pandy-made-from.json'
+MATHS = 'build/glibc/libpandy-x86libm.a'  # linked into the phone build, and not seen by its build system
+# Everything in engine/ counts, except what only checks, packages or explains; for the libraries also what only the engine uses.
+NOT_BUILT_FROM = {'orca/smoke.py', 'orca/phone-smoke.py', 'orca/reference.py', 'orca/package.py', 'orca/checkout.py', 'orca/source.json'}
+ENGINE_ONLY = {'orca/build-engine.sh', 'orca/engine.cmake', 'orca/overlay.cmake', 'orca/gen_traps.py', 'orca/headless.c', 'orca/headers.py'}
+
+
+def inputs(what, root=ROOT):
+    """One SHA-256 over the pinned commit and every file that decides how [what] is built."""
+    engine = root / 'engine'
+    left_out = NOT_BUILT_FROM | (ENGINE_ONLY if what == 'deps' else set())
+    entries = [json.loads((engine / 'orca/source.json').read_text())['commit']]
+    for path in sorted(engine.rglob('*')):
+        name = path.relative_to(engine)
+        if path.is_file() and path.suffix != '.md' and not {'tests', '__pycache__'} & set(name.parts) and name.as_posix() not in left_out:
+            entries.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()} {name.as_posix()}')
+    return hashlib.sha256('\n'.join(entries).encode()).hexdigest()
+
+
+def product(what, folder):
+    """The SHA-256 of the engine; the libraries are thousands of files, which only their own build writes to."""
+    return hashlib.sha256((folder / 'pandy-engine').read_bytes()).hexdigest() if what == 'engine' else None
+
+
+def recorded(folder):
+    try:
+        record = json.loads((folder / RECORD).read_text())
+        return record if isinstance(record, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def start(what, arch, root=ROOT):
+    folder = root / 'build/orca' / arch / what
+    record, now = recorded(folder), inputs(what, root)
+    if record.get('inputs') != now and folder.exists():
+        print(f'{folder} is from something else: building it anew.', flush=True)
+        shutil.rmtree(folder)
+    if what == 'engine' and not (record.get('inputs') == now and record.get('done')):
+        (root / MATHS).unlink(missing_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / RECORD).write_text(json.dumps({'inputs': now, 'done': False}) + '\n')
+
+
+def done(what, arch, root=ROOT):
+    folder = root / 'build/orca' / arch / what
+    if recorded(folder).get('inputs') != inputs(what, root):
+        raise SystemExit(f'What {folder} is built from changed during the build. Build it again.')
+    (folder / RECORD).write_text(json.dumps({'inputs': inputs(what, root), 'done': True, 'sha256': product(what, folder)}) + '\n')
+
+
+def check(what, arch, root=ROOT):
+    folder = root / 'build/orca' / arch / what
+    record = recorded(folder)
+    if record.get('done') is not True or record.get('inputs') != inputs(what, root) or (what == 'engine' and not (folder / 'pandy-engine').is_file()) \
+            or record.get('sha256') != product(what, folder):
+        raise SystemExit(f'{folder} is not a finished build of the pinned Orca with the current scripts and image; run engine/orca/build-{what}.sh {arch}.')
+
+
+if __name__ == '__main__':
+    {'start': start, 'done': done, 'check': check}[sys.argv[1]](*sys.argv[2:4])

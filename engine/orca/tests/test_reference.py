@@ -22,7 +22,7 @@ def lock(tmp_path, content):
 
 def prepare(pin, archive):
     reference.fetch(pin, archive)
-    return reference.extract(archive, reference.checksum(archive))
+    return reference.extract(archive, pin | {'extracted_sha256': reference.checksum(archive)})
 
 
 def test_an_outdated_reference_and_its_extraction_are_replaced(tmp_path):

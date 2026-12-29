@@ -7,6 +7,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 python3 "$ROOT/engine/orca/checkout.py"
 ORCA_IMAGE=${ORCA_IMAGE:-pandy-orca-build}
 "$ROOT/engine/orca/docker/check.sh" "$ORCA_IMAGE"
+python3 "$ROOT/engine/orca/made_from.py" start deps "$ARCH"
 # OpenCV compiles its build time in; CMake takes this instead, so the same build gives the same engine.
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT/third_party/orcaslicer" log -1 --format=%ct)}
 sudo -n docker run --rm -u "$(id -u):$(id -g)" \
@@ -38,3 +39,4 @@ sudo -n docker run --rm -u "$(id -u):$(id -g)" \
   '
 "$ROOT/engine/tools/check-nlopt.sh" "$ROOT/build/orca/$ARCH/deps"
 if [ "$ARCH" = x86_64 ]; then "$ROOT/engine/tools/check-wxwidgets.sh" "$ROOT/build/orca/$ARCH/deps"; fi
+python3 "$ROOT/engine/orca/made_from.py" done deps "$ARCH"

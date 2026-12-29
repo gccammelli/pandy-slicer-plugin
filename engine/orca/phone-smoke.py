@@ -54,6 +54,12 @@ def shell(script, **kwargs):
     return result.stdout
 
 
+# The app on the phone has to be the one built here, not one that was left on it.
+apk = ROOT / 'app/build/outputs/apk/debug/app-debug.apk'
+installed = adb('shell', 'pm', 'path', pkg, text=True).stdout.split('package:')[-1].strip()
+found = adb('shell', 'sha256sum', installed, text=True).stdout.split() if installed else []
+if not apk.is_file() or found[:1] != [official.digest(apk)]:
+    raise SystemExit(f"The phone doesn't have the test app that was built here; install {apk.relative_to(ROOT)}.")
 shell('mkdir -p ' + remote_input)
 shell('cat > ' + remote_input + '/request.json', input=json.dumps(request).encode())
 shell('cat > ' + remote_input + '/model.3mf', input=(ROOT / 'build/orca/smoke' / args.case / 'input/model.3mf').read_bytes())

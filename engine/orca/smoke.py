@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'equivalence'), str(Path(__file__).resolve().parent)]
 from pandy_equiv import cases, compare, profiles, safety
 import checkout
+import made_from
 import reference as official
 
 X1C = ('Bambu Lab X1 Carbon 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C')
@@ -63,14 +64,13 @@ library = profiles.Presets(ROOT / 'third_party/orcaslicer/resources')
 cases.preset_library = lambda: library
 base = ROOT / 'build/orca'
 reference = base / 'reference/squashfs-root'
-official.verify(reference, lock['reference']['extracted_sha256'])
+official.verify(reference, lock['reference'])
 candidate = args.runner != 'reference'
 if candidate:
     arch = 'x86_64' if args.runner == 'engine' else 'aarch64'
     package = base / arch / 'package'
-    (package / 'bin').mkdir(parents=True, exist_ok=True)
-    shutil.copy2(base / arch / 'engine/pandy-engine', package / 'bin/pandy-engine')
-    official.link_resources(package, reference / 'resources')
+    made_from.check('engine', arch)
+    official.make_package(package, base / arch / 'engine/pandy-engine', reference / 'resources')
     program = official.digest(package / 'bin/pandy-engine')
     command = [*(['qemu-aarch64-static'] if arch == 'aarch64' else []), str(package / 'bin/pandy-engine')]
 else:
@@ -97,7 +97,8 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
         path.write_text(json.dumps(preset, indent=1))
     sha256 = official.inputs(inputs)
     if candidate:
-        official.official_run(folder)
+        if official.official_run(folder).get('arguments') != cli:
+            raise SystemExit(f'The reference of {name} was sliced with other arguments. Run smoke.py reference --case {name}.')
     output = folder / args.runner
     if output.exists():
         shutil.rmtree(output)
@@ -126,7 +127,8 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     result_path = output / 'result.json'
     result = json.loads(result_path.read_text()) if result_path.exists() else {}
     file = output / 'out.gcode.3mf'
-    entry = dict(program_sha256=program, exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result, input_sha256=sha256)
+    entry = dict(program_sha256=program, exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result, input_sha256=sha256,
+                 arguments=cli, reference_sha256=lock['reference']['sha256'], image_sha256=official.image())
     entry['ok'] = run.returncode == 0 and result.get('return_code') == 0 and result.get('warnings') == [] and file.is_file()
     if entry['ok']:
         entry['safety_problems'] = safety.problems(file)
@@ -148,11 +150,14 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
             entry['differences'] = {n: compare.first_difference(normalize(b), normalize(plates.get(n, b''))) for n, b in expected.items() if normalize(b) != normalize(plates.get(n, b''))}
     report[name] = entry
     (output / 'validation.json').write_text(json.dumps(entry, indent=2) + '\n')
-    print(name, json.dumps({k: v for k, v in entry.items() if k not in ('input_sha256', 'result')}), flush=True)
+    print(name, json.dumps({k: v for k, v in entry.items() if k not in ('input_sha256', 'result', 'arguments', 'reference_sha256', 'image_sha256')}), flush=True)
 summary = base / f'{args.runner}-smoke.json'
-previous = json.loads(summary.read_text()) if summary.exists() else {}
-# Cases run one by one add up, but only for the same program.
-previous = {name: entry for name, entry in previous.items() if entry.get('program_sha256') == program}
+try:
+    previous = dict(json.loads(summary.read_text()))
+except (OSError, ValueError, TypeError):  # none, or a broken one
+    previous = {}
+# Cases run one by one add up, as long as they are still about the same.
+previous = {name: entry for name, entry in previous.items() if official.still_true(entry, base / 'smoke' / name, program)}
 summary.write_text(json.dumps({**previous, **report}, indent=2) + '\n')
 if not all(v['ok'] and (not candidate or v.get('gcode_identical_except_timestamp')) for v in report.values()):
     raise SystemExit(1)

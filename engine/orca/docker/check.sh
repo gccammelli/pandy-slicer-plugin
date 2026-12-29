@@ -6,9 +6,13 @@
 set -euo pipefail
 export LC_ALL=C
 HERE=$(cd "$(dirname "$0")" && pwd)
-LIST='dpkg-query -W -f "\${binary:Package} \${Version}\n" | LC_ALL=C sort'
-if [ "${1:-}" = --packages ]; then exec sudo -n docker run --rm "$2" sh -c "$LIST"; fi
-SHOW="cat /etc/pandy-orca-Dockerfile 2>/dev/null || echo unknown; echo '--- packages'; $LIST"
+# A removed package is still listed if it left its settings behind, but not as installed.
+LIST='dpkg-query -W -f "\${db:Status-Status} \${binary:Package} \${Version}\n" | sed -n "s/^installed //p" | LC_ALL=C sort'
+if [ "${1:-}" = --packages ]; then
+  [ $# = 2 ] || { echo "Usage: check.sh --packages IMAGE" >&2; exit 2; }
+  exec sudo -n docker run --rm "$2" sh -c "$LIST"
+fi
+SHOW="{ sha256sum < /etc/pandy-orca-Dockerfile; } 2>/dev/null || echo unknown; $LIST"  # the first line is the Dockerfile's
 if [ $# = 0 ]; then
   IMAGE="this container was made from"
   HAVE=$(sh -c "$SHOW")
@@ -16,11 +20,11 @@ else
   IMAGE=$1
   HAVE=$(sudo -n docker run --rm "$1" sh -c "$SHOW") || { echo "Couldn't look into the image $1; the reason is above." >&2; exit 1; }
 fi
-BREAK=$'\n--- packages\n'
-[ "${HAVE%%"$BREAK"*}" = "$(<"$HERE/Dockerfile")" ] || {
+[ "$(head -1 <<< "$HAVE")" = "$(sha256sum < "$HERE/Dockerfile")" ] || {
   echo "The image $IMAGE wasn't built from the current engine/orca/docker/Dockerfile. Build it: engine/orca/README.md, Build." >&2
   exit 1; }
-MISSING=$(comm -23 "$HERE/packages.txt" <(printf '%s\n' "${HAVE#*"$BREAK"}"))
+[ -s "$HERE/packages.txt" ] || { echo "engine/orca/docker/packages.txt is empty or missing." >&2; exit 1; }
+MISSING=$(comm -23 "$HERE/packages.txt" <(tail -n +2 <<< "$HAVE"))
 [ -z "$MISSING" ] || {
   echo "The image $IMAGE doesn't have these packages of engine/orca/docker/packages.txt. Build it and the one below it: engine/orca/README.md, Build." >&2
   head -5 <<< "$MISSING" >&2

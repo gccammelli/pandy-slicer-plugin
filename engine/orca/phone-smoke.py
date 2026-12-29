@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'equivalence'), str(Path(__file__).resolve().parent)]
 from pandy_equiv import compare, profiles, safety
 import checkout
+import made_from
 import reference as official
 
 ap = argparse.ArgumentParser(description=__doc__)
@@ -30,6 +31,7 @@ if not re.fullmatch(r'[a-z0-9-]+', args.case):
 official.official_run(ROOT / 'build/orca/smoke' / args.case)  # the job, and for Orca the expected G-code
 if args.engine == 'orca':
     checkout.verify()  # the presets come from there
+    made_from.check('engine', 'aarch64')
 token = args.engine + '-' + args.case + '-' + args.check + '-' + uuid.uuid4().hex[:8]
 output = ROOT / 'build/orca/phones' / args.serial / token
 output.mkdir(parents=True)
@@ -60,6 +62,19 @@ installed = adb('shell', 'pm', 'path', pkg, text=True).stdout.split('package:')[
 found = adb('shell', 'sha256sum', installed, text=True).stdout.split() if installed else []
 if not apk.is_file() or found[:1] != [official.digest(apk)]:
     raise SystemExit(f"The phone doesn't have the test app that was built here; install {apk.relative_to(ROOT)}.")
+# And that one has to hold the engine as it is now, without its debug symbols, and for Orca the pinned release's resources.
+built, library = ('build/orca/aarch64', 'libpandy_orca.so') if args.engine == 'orca' else ('build/aarch64', 'libpandy_engine.so')
+try:
+    with zipfile.ZipFile(apk) as z:
+        mark = official.build_id(z.read(f'lib/arm64-v8a/{library}'))
+        current = mark is not None and mark == official.build_id((ROOT / built / 'engine/pandy-engine').read_bytes())
+        if current and args.engine == 'orca':
+            with zipfile.ZipFile(z.open('assets/orca-resources.zip')) as packed:
+                current = packed.read('pandy/source.json') == (ROOT / 'engine/orca/source.json').read_bytes()
+except (OSError, KeyError, zipfile.BadZipFile):  # one of them is missing or broken
+    current = False
+if not current:
+    raise SystemExit(f'{apk.relative_to(ROOT)} holds another {args.engine} engine than the one built here; package it and build the app again.')
 shell('mkdir -p ' + remote_input)
 shell('cat > ' + remote_input + '/request.json', input=json.dumps(request).encode())
 shell('cat > ' + remote_input + '/model.3mf', input=(ROOT / 'build/orca/smoke' / args.case / 'input/model.3mf').read_bytes())

@@ -49,8 +49,9 @@ engine/orca/docker/check.sh --packages pandy-orca-build > engine/orca/docker/pac
 The build scripts record in each build folder what it was made from
 (`made_from.py`): the pinned commit, the image and every file in `engine/` that
 has a part in it. They empty a folder that is from something else and build it
-anew, the libraries in about 15 minutes per architecture. `smoke.py` and
-`package.py` refuse an engine without a matching record.
+anew, the libraries in about 15 minutes per architecture. `smoke.py`,
+`package.py`, `phone-smoke.py` and `tests/eigen-parity.sh` refuse one without a
+matching record.
 
 `docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
 (snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
@@ -127,7 +128,7 @@ before anything else after an Eigen update.
    URL and SHA-256 in `source.json`. Then set `extracted_sha256` to what
    `reference.py --checksum` prints: every use of the official build checks the
    whole extracted folder against it. It needs room for two extractions
-   and the AppImage once more, 1.5 GB for 2.5.5.
+   and five times the AppImage, 2.4 GB for 2.5.5.
 2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
    `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
@@ -222,7 +223,8 @@ python3 engine/orca/phone-smoke.py --serial SERIAL --check server-refusal
 python3 engine/orca/phone-smoke.py --serial SERIAL --check unknown-engine
 ```
 
-`phone-smoke.py` refuses a phone whose app isn't the APK built here. The probe is guarded by Android's DUMP permission and accepts only testbed
+`phone-smoke.py` refuses a phone whose app isn't the APK built here, and an APK
+with another engine than the last one built. The probe is guarded by Android's DUMP permission and accepts only testbed
 package IDs. It exercises the production Messenger service and never sends a
 file to a printer. Phone evidence is saved under `build/orca/phones/<serial>`.
 Cross-architecture G-code differences are reported explicitly; successful

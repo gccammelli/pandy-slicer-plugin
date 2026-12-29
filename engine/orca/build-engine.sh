@@ -37,7 +37,7 @@ sudo -n docker run --rm -e GIT_CEILING_DIRECTORIES=/repo/build -u "$(id -u):$(id
   if [ $ARCH = aarch64 ] && [ ! -f /repo/build/glibc/libpandy-x86libm.a ]; then
     mkdir -p /repo/build/glibc && cd /repo/build/glibc
     [ -f glibc-2.39.tar.xz ] || curl -sL -o glibc-2.39.tar.xz https://ftp.gnu.org/gnu/glibc/glibc-2.39.tar.xz
-    echo 'f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926  glibc-2.39.tar.xz' | sha256sum -c -
+    echo 'f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926  glibc-2.39.tar.xz' | sha256sum -c - || { rm -f glibc-2.39.tar.xz; echo 'Run this again to download glibc anew.' >&2; exit 1; }
     rm -rf glibc-2.39 && tar xf glibc-2.39.tar.xz  # one that is there may be half unpacked
     GLIBC_SRC=/repo/build/glibc/glibc-2.39 bash /repo/engine/x86-libm/build.sh
     cd /repo

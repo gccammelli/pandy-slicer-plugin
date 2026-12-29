@@ -35,8 +35,10 @@ python3 engine/orca/package.py
 Builds default to two concurrent compiler processes. `make` recipes that request
 unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
-another image than `pandy-orca-build`. The build scripts refuse an image that has
-other package versions than `docker/Dockerfile`.
+another image than `pandy-orca-build`. The image keeps a copy of the
+`docker/Dockerfile` it was built from. The build scripts, `smoke.py` and
+`tests/eigen-parity.sh` refuse an image whose copy isn't the current one. They
+don't look at the installed packages or at the `pandy-studio-build` image below it.
 
 `docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
 (snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
@@ -112,7 +114,8 @@ before anything else after an Eigen update.
 1. Check that the upstream release is published and set its tag, commit, AppImage
    URL and SHA-256 in `source.json`. Then set `extracted_sha256` to what
    `reference.py --checksum` prints: every use of the official build checks the
-   whole extracted folder against it.
+   whole extracted folder against it. It needs room for two extractions, 1.3 GB
+   for 2.5.5.
 2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
    `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
@@ -123,7 +126,9 @@ before anything else after an Eigen update.
    helper refuses another release's source, and CMake keeps the paths of the
    last configuration. Run `checkout.py`, then `reference.py`, which replaces an
    outdated AppImage and an extraction that isn't complete. `smoke.py` and the
-   job fixture refuse another checkout or reference, and `smoke.py` replaces
+   job fixture refuse another checkout or reference, `smoke.py` and
+   `phone-smoke.py` refuse an official run that isn't the pinned release's or
+   had other inputs, and `smoke.py` replaces
    resources that an earlier `package.py` left in the phone build's package.
 5. Run `smoke.py reference --all`, then regenerate the job fixture with
    `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
@@ -175,8 +180,15 @@ sudo docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo \
 
 The runner `arm64` slices with the phone build under `qemu-aarch64-static`, for
 looking into an ARM difference without a phone. The build image does not carry
-qemu; derive a local one that adds the `qemu-user-static` package and run
-`smoke.py arm64` in it. It is slow (Benchy takes many minutes) and does not
+qemu, so make another one from it, again after every change to
+`docker/Dockerfile`, and run `smoke.py arm64` and `tests/eigen-parity.sh` in that:
+
+```sh
+printf 'FROM pandy-orca-build\nRUN apt-get update && apt-get install -y --no-install-recommends qemu-user-static\n' |
+  sudo docker build -t pandy-orca-qemu -
+```
+
+It is slow (Benchy takes many minutes) and does not
 replace the phone checks below. Jobs are pinned to one CPU so that timings are
 comparable; `--unpinned` uses all of them, and the G-code must not change.
 

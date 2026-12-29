@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run reproducible Orca editor jobs; no printer connection or print commands.
 
-Run in pandy-studio-build with this checkout mounted at /repo. Reference and
+Run in pandy-orca-build with this checkout mounted at /repo. Reference and
 candidate receive identical preset bytes and registry preparation. Only Orca's
 G-code generation timestamp is normalized; raw hashes are retained in the report.
 """
@@ -57,6 +57,8 @@ parser.add_argument('--unpinned', action='store_true', help='use every CPU inste
 args = parser.parse_args()
 lock = json.loads((ROOT / 'engine/orca/source.json').read_text())
 checkout.verify()  # the presets come from there
+if subprocess.run([ROOT / 'engine/orca/docker/check.sh']).returncode:  # the libraries and the emulator come with the image
+    raise SystemExit(1)
 library = profiles.Presets(ROOT / 'third_party/orcaslicer/resources')
 cases.preset_library = lambda: library
 base = ROOT / 'build/orca'
@@ -79,8 +81,6 @@ report = {}
 for name in args.cases or (list(CASES) if args.all else QUICK):
     folder = base / 'smoke' / name
     inputs = folder / 'input'
-    if candidate and not (folder / 'reference/out.gcode.3mf').is_file():
-        raise SystemExit(f'Run the official reference first: {name}')
     selected, models, overrides, more_filaments = CASES[name]
     case = dict(printer=selected[0], process=selected[1], filaments=[selected[2], *more_filaments],
                 objects=cases.plate(*models, overrides=overrides), process_overrides=overrides, filament_overrides={}, args=['--strict'])
@@ -95,6 +95,9 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
         preset = json.loads(path.read_text())
         preset['version'] = lock['tag'].removeprefix('v')
         path.write_text(json.dumps(preset, indent=1))
+    sha256 = official.inputs(inputs)
+    if candidate:
+        official.official_run(folder)
     output = folder / args.runner
     if output.exists():
         shutil.rmtree(output)
@@ -123,8 +126,7 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     result_path = output / 'result.json'
     result = json.loads(result_path.read_text()) if result_path.exists() else {}
     file = output / 'out.gcode.3mf'
-    entry = dict(program_sha256=program, exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result,
-                 input_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(inputs.iterdir()) if p.is_file()})
+    entry = dict(program_sha256=program, exit_code=run.returncode, seconds=round(time.monotonic() - start, 2), result=result, input_sha256=sha256)
     entry['ok'] = run.returncode == 0 and result.get('return_code') == 0 and result.get('warnings') == [] and file.is_file()
     if entry['ok']:
         entry['safety_problems'] = safety.problems(file)
@@ -137,7 +139,7 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
             # What the slicer says it is: a stale reference or engine must not pass for the pinned release.
             entry['orca_versions'] = sorted({official.version(b) or 'unknown' for b in plates.values()})
             entry['ok'] &= entry['orca_versions'] == [lock['tag'].removeprefix('v')]
-        if candidate and (folder / 'reference/out.gcode.3mf').exists():
+        if candidate:
             ref = compare.read(folder / 'reference/out.gcode.3mf')
             expected = {n: b for n, b in ref.items() if compare.GCODE.fullmatch(n)}
             def normalize(b):

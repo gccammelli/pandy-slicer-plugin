@@ -13,8 +13,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'equivalence'))
+sys.path[:0] = [str(ROOT / 'equivalence'), str(Path(__file__).resolve().parent)]
 from pandy_equiv import compare, profiles, safety
+import checkout
+import reference as official
 
 ap = argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--serial', required=True)
@@ -23,8 +25,11 @@ ap.add_argument('--case', default='cube', help='a case smoke.py has run the offi
 ap.add_argument('--check', choices=('slice', 'resources', 'capabilities', 'server-refusal', 'stale-resources', 'unknown-engine'), default='slice')
 args = ap.parse_args()
 pkg = 'io.github.gccammelli.pandy.slicer.testbed'
-if not re.fullmatch(r'[a-z0-9-]+', args.case) or not (ROOT / 'build/orca/smoke' / args.case / 'reference/out.gcode.3mf').is_file():
-    raise SystemExit(f'Run smoke.py reference --case {args.case} first.')
+if not re.fullmatch(r'[a-z0-9-]+', args.case):
+    raise SystemExit(f'Not a case of smoke.py: {args.case}')
+official.official_run(ROOT / 'build/orca/smoke' / args.case)  # the job, and for Orca the expected G-code
+if args.engine == 'orca':
+    checkout.verify()  # the presets come from there
 token = args.engine + '-' + args.case + '-' + args.check + '-' + uuid.uuid4().hex[:8]
 output = ROOT / 'build/orca/phones' / args.serial / token
 output.mkdir(parents=True)

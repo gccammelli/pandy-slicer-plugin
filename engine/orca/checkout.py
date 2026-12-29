@@ -12,8 +12,11 @@ SOURCE = ROOT / 'third_party/orcaslicer'
 def verify(source=SOURCE, commit=LOCK['commit']):
     """Refuses a source tree that isn't [commit], or that has changes: left from another release, most likely."""
     if not (source / '.git').exists():
-        raise SystemExit(f'{source} is not an Orca checkout; run engine/orca/checkout.py.')
-    actual = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+        raise SystemExit(f'{source} is not an Orca checkout; remove it if it exists, and run engine/orca/checkout.py.')
+    head = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', '-q', 'HEAD'], stdout=subprocess.PIPE, text=True)
+    if head.returncode:  # a clone that was broken off
+        raise SystemExit(f'{source} has no commit; remove it and run engine/orca/checkout.py.')
+    actual = head.stdout.strip()
     if actual != commit:
         raise SystemExit(f'Orca checkout is {actual}; expected {commit}. Refusing to change it.')
     if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True).strip():

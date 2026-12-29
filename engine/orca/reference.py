@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,9 +31,40 @@ def version(gcode):
     return match[1].decode() if match else None
 
 
-def input_problems(recorded, folder, names):
-    """Those of [names] in [folder] that are not the files whose SHA-256 a run [recorded]."""
-    return [n for n in names if not recorded.get(n) or not (folder / n).is_file() or digest(folder / n) != recorded[n]]
+def inputs(folder):
+    """A job's files in [folder] and their SHA-256. A 3MF counts by what is in it, as it also holds the time it was made.
+    The log is the slicer's own."""
+    found = {}
+    for path in sorted(folder.iterdir()):
+        if path.suffix == '.3mf':
+            with zipfile.ZipFile(path) as z:
+                held = '\n'.join(f'{hashlib.sha256(z.read(n)).hexdigest()} {n}' for n in sorted(z.namelist()))
+            found[path.name] = hashlib.sha256(held.encode()).hexdigest()
+        elif path.is_file() and path.suffix != '.log':
+            found[path.name] = digest(path)
+    return found
+
+
+def official_run(folder, lock=LOCK):
+    """The record smoke.py made of the official build's run of the case in [folder]. Refused unless that was the pinned
+    release, it accepted the inputs that are there now, and its G-code is still the recorded one."""
+    def refuse(why):
+        raise SystemExit(f'{why}. Run smoke.py reference --case {folder.name}.')
+    record, sliced = folder / 'reference/validation.json', folder / 'reference/out.gcode.3mf'
+    if not record.is_file() or not sliced.is_file():
+        refuse(f'The official Orca {lock["tag"]} has not sliced {folder.name}')
+    run = json.loads(record.read_text())
+    if (run.get('program_sha256'), run.get('orca_versions')) != (lock['reference']['sha256'], [lock['tag'].removeprefix('v')]):
+        refuse(f'The reference of {folder.name} is not from the pinned official Orca {lock["tag"]}')
+    if not run['ok']:
+        refuse(f'The official Orca {lock["tag"]} did not accept {folder.name}')
+    now, then = inputs(folder / 'input'), run['input_sha256']
+    if changed := sorted(n for n in {*now, *then} if now.get(n) != then.get(n)):
+        refuse(f'{", ".join(changed)} of {folder.name} changed since the official run')
+    with zipfile.ZipFile(sliced) as z:
+        if any(hashlib.sha256(z.read(n)).hexdigest() != sha for n, sha in run['raw_gcode_sha256'].items()):
+            refuse(f'The reference of {folder.name} is not the G-code its run recorded')
+    return run
 
 
 def fetch(lock, archive):
@@ -87,11 +119,16 @@ def extract(archive, extracted):
 
 
 def checksum(archive):
-    """The value for source.json's extracted_sha256: two extractions have to agree, as one can stop halfway."""
+    """The value for source.json's extracted_sha256: two extractions have to agree, as one can stop halfway. The first stays
+    while the second is made. Otherwise both would stop at the same place on a disk that is too small, and agree; this way
+    the first leaves no room, and the second gets less. That needs some room for the first, or both would be empty."""
+    if shutil.disk_usage(archive.parent).free < archive.stat().st_size:
+        raise SystemExit('The disk is full.')
     found = set()
-    for _ in range(2):
-        with tempfile.TemporaryDirectory(dir=archive.parent) as folder:
-            found.add(tree(unpack(archive, Path(folder))))
+    with tempfile.TemporaryDirectory(dir=archive.parent) as folder:
+        for name in ('first', 'second'):
+            Path(folder, name).mkdir()
+            found.add(tree(unpack(archive, Path(folder, name))))
     if len(found) != 1:
         raise SystemExit('Two extractions differ. Is the disk full?')
     return found.pop()

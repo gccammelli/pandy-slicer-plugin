@@ -48,8 +48,8 @@ engine/orca/docker/check.sh --packages pandy-orca-build > engine/orca/docker/pac
 
 The build scripts record in each build folder what it was made from
 (`made_from.py`): the pinned commit, the image and every file in `engine/` that
-has a part in it. They empty a folder that is from something else and build it
-anew, the libraries in about 15 minutes per architecture. `smoke.py`,
+has a part in it. They empty a folder that is from something else, or whose build was
+broken off, and build it anew, the libraries in about 15 minutes per architecture. `smoke.py`,
 `package.py`, `phone-smoke.py` and `tests/eigen-parity.sh` refuse one without a
 matching record.
 

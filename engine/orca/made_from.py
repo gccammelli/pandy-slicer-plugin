@@ -2,7 +2,7 @@
 """What the engine and its libraries were built from. The build scripts keep a record in each build folder, so that nothing
 left from another release, image or version of the scripts is built on, sliced with or packaged.
 
-    made_from.py start deps|engine ARCH    before building: empties the folder unless it was begun from the same
+    made_from.py start deps|engine ARCH    before building: empties the folder unless it is a finished build of the same
     made_from.py done deps|engine ARCH     after building
     made_from.py check deps|engine ARCH    refuses a folder that isn't finished, or from something else"""
 import argparse
@@ -44,15 +44,26 @@ def recorded(folder):
         return {}
 
 
+def finished(what, folder, now):
+    record = recorded(folder)
+    try:
+        return record.get('done') is True and record.get('inputs') == now and record.get('sha256') == product(what, folder)
+    except OSError:  # no engine, or none that can be read
+        return False
+
+
 def start(what, arch, root=ROOT):
+    """A build that was broken off isn't continued, nor one whose engine was replaced: the build system takes a file for
+    done if it is newer than what it is made from, also half a file or another one."""
     folder = root / 'build/orca' / arch / what
-    record, now = recorded(folder), inputs(what, arch, root)
-    if record.get('inputs') != now and folder.exists():
-        print(f'{folder} is from something else: building it anew.', flush=True)
-        (folder / RECORD).unlink(missing_ok=True)  # first: a folder that is only half emptied has none
-        shutil.rmtree(folder)
-    if what == 'engine' and not (record.get('inputs') == now and record.get('done')):
-        (root / MATHS).unlink(missing_ok=True)
+    now = inputs(what, arch, root)
+    if not finished(what, folder, now):
+        if folder.exists():
+            print(f'{folder} is not a finished build of the same: building it anew.', flush=True)
+            (folder / RECORD).unlink(missing_ok=True)  # first: a folder that is only half emptied has none
+            shutil.rmtree(folder)
+        if what == 'engine' and arch == 'aarch64':  # Bambu Studio's phone build uses it too
+            (root / MATHS).unlink(missing_ok=True)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / RECORD).write_text(json.dumps({'inputs': now, 'done': False}) + '\n')
 
@@ -68,11 +79,9 @@ def done(what, arch, root=ROOT):
 def check(what, arch, root=ROOT):
     """Returns the engine's SHA-256."""
     folder = root / 'build/orca' / arch / what
-    record = recorded(folder)
-    if record.get('done') is not True or record.get('inputs') != inputs(what, arch, root) or (what == 'engine' and not (folder / 'pandy-engine').is_file()) \
-            or record.get('sha256') != product(what, folder):
+    if not finished(what, folder, inputs(what, arch, root)):
         raise SystemExit(f'{folder} is not a finished build of the pinned Orca with the current scripts and image; run engine/orca/build-{what}.sh {arch}.')
-    return record['sha256']
+    return recorded(folder)['sha256']
 
 
 if __name__ == '__main__':

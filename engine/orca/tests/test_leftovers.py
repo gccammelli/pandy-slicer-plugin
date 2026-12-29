@@ -422,6 +422,22 @@ def test_an_official_run_that_may_not_be_read_is_refused(workspace, file, messag
     assert run.returncode and message in run.stderr and 'Run smoke.py reference --case cube' in run.stderr
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may read everything')
+def test_folders_that_may_not_be_read_are_refused(workspace, source, request):
+    assert smoke(workspace, 'reference').returncode == 0
+    folder = workspace / 'build/orca/smoke/cube/reference'
+    folder.chmod(0)
+    request.addfinalizer(lambda: folder.chmod(0o755))
+    run = script(workspace, GENERATE)
+    assert run.returncode and 'has not sliced cube. Run smoke.py reference --case cube' in run.stderr
+    (source[0] / '.git/index').write_text('broken')
+    with pytest.raises(SystemExit, match="can't be read"):
+        checkout.verify(source[0], source[1][1])
+    (workspace / ENGINE / 'pandy-engine').chmod(0)
+    with pytest.raises(SystemExit, match='not a finished build'):
+        made_from.check('engine', 'x86_64', workspace)
+
+
 def test_an_official_run_with_other_arguments_is_refused(workspace):
     assert smoke(workspace, 'reference').returncode == 0
     stubs = workspace / 'equivalence/pandy_equiv/cases.py'
@@ -485,6 +501,14 @@ def test_an_engine_of_another_architecture_is_refused(workspace):
         made_from.check('engine', 'aarch64', workspace)
 
 
+@pytest.mark.parametrize('swap', [lambda engine: engine.write_text('another one'), lambda engine: os.truncate(engine, 9), Path.unlink], ids=['another', 'half', 'none'])
+def test_a_build_does_not_go_on_with_an_engine_that_was_replaced(workspace, swap):
+    """The build system would take it for up to date, as it is newer than its sources, and it would get a new record."""
+    swap(workspace / ENGINE / 'pandy-engine')
+    made_from.start('engine', 'x86_64', workspace)
+    assert [p.name for p in (workspace / ENGINE).iterdir()] == [made_from.RECORD]
+
+
 def test_an_edit_at_the_end_of_a_build_is_noticed(workspace, monkeypatch):
     made_from.start('engine', 'x86_64', workspace)
     program(workspace / ENGINE / 'pandy-engine', SLICER)
@@ -527,19 +551,24 @@ def test_an_engine_of_another_release_is_refused(workspace):
 def test_a_build_folder_is_only_built_on_if_it_is_from_the_same(workspace, what):
     folder, maths = workspace / 'build/orca/aarch64' / what, workspace / made_from.MATHS
     program(maths, 'old')
+    (workspace / ENGINE / made_from.RECORD).unlink()
+    made_from.start(what, 'x86_64', workspace)
+    assert maths.exists()  # only the phone builds have it
     made_from.start(what, 'aarch64', workspace)
     assert maths.exists() == (what == 'deps')
     (folder / 'half').touch()
-    made_from.start(what, 'aarch64', workspace)
-    assert (folder / 'half').exists()  # goes on where it was broken off
     with pytest.raises(SystemExit, match='not a finished build'):
         made_from.check(what, 'aarch64', workspace)
+    made_from.start(what, 'aarch64', workspace)
+    assert not (folder / 'half').exists()  # it was broken off, and half a file can look finished
+    (folder / 'whole').touch()
     (folder / 'pandy-engine').touch()
     made_from.done(what, 'aarch64', workspace)
     made_from.check(what, 'aarch64', workspace)
     program(maths, 'made with it')
     made_from.start(what, 'aarch64', workspace)
-    assert maths.exists() and (folder / 'half').exists()
+    assert maths.exists() and (folder / 'whole').exists()
+    made_from.done(what, 'aarch64', workspace)
     (workspace / 'engine/orca/cc-aarch64').write_text('another compiler')
     with pytest.raises(SystemExit, match='changed during the build'):
         made_from.done(what, 'aarch64', workspace)
@@ -554,6 +583,24 @@ def test_the_libraries_stay_when_only_the_engine_changes(workspace):
     (workspace / 'engine/orca/README.md').write_text('changed')
     (workspace / 'engine/orca/smoke.py').write_text('changed')
     assert made_from.inputs('deps', 'aarch64', workspace) == both[0]
+
+
+@pytest.mark.parametrize('build_script', ['engine/build-engine.sh', 'engine/orca/build-engine.sh'])
+def test_glibc_is_unpacked_whole_or_downloaded_again(tmp_path, build_script):
+    """The lines of the script itself, with a small archive in place of glibc's."""
+    text = (ORCA.parents[1] / build_script).read_text()
+    lines = text[text.index('mkdir -p /repo/build/glibc && cd'):text.index('GLIBC_SRC=')].replace('/repo', str(tmp_path))
+    glibc = tmp_path / 'build/glibc'
+    (glibc / 'glibc-2.39').mkdir(parents=True)
+    (glibc / 'glibc-2.39/one').write_text('whole')
+    subprocess.run(['tar', 'cJf', 'glibc-2.39.tar.xz', 'glibc-2.39'], cwd=glibc, check=True)
+    lines = lines.replace('f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926', reference.digest(glibc / 'glibc-2.39.tar.xz'))
+    (glibc / 'glibc-2.39/one').write_text('ha')
+    subprocess.run(['bash', '-ec', lines], check=True)
+    assert (glibc / 'glibc-2.39/one').read_text() == 'whole'
+    os.truncate(glibc / 'glibc-2.39.tar.xz', 9)
+    run = subprocess.run(['bash', '-ec', lines], capture_output=True, text=True)
+    assert run.returncode and 'Run this again' in run.stderr and not (glibc / 'glibc-2.39.tar.xz').exists()
 
 
 def test_the_build_scripts_keep_the_records():
@@ -649,10 +696,15 @@ def test_an_official_run_with_other_inputs_is_refused(workspace):
     assert run.returncode and 'process.json of cube changed since the official run' in run.stderr
 
 
-@pytest.mark.parametrize('spoil', [lambda job: (job / 'model.3mf').write_text('broken'), shutil.rmtree], ids=['a broken model', 'no inputs'])
-def test_inputs_that_cannot_be_read_are_refused(workspace, spoil):
+@pytest.mark.parametrize('spoil', [lambda job: (job / 'model.3mf').write_text('broken'), shutil.rmtree, lambda job: job.chmod(0), lambda job: job.chmod(0o444)],
+                         ids=['a broken model', 'no inputs', 'a folder that may not be listed', 'a folder that may only be listed'])
+def test_inputs_that_cannot_be_read_are_refused(workspace, spoil, request):
+    if 'may' in request.node.name and os.geteuid() == 0:
+        pytest.skip('root may read everything')
     assert smoke(workspace, 'reference').returncode == 0
-    spoil(workspace / 'build/orca/smoke/cube/input')
+    job = workspace / 'build/orca/smoke/cube/input'
+    request.addfinalizer(lambda: job.is_dir() and job.chmod(0o755))
+    spoil(job)
     for run in (script(workspace, GENERATE), script(workspace, 'engine/orca/phone-smoke.py', '--serial', 'none')):
         assert run.returncode and 'model.3mf' in run.stderr and 'changed since the official run' in run.stderr
 

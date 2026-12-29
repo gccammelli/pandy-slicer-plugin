@@ -29,6 +29,14 @@ def digest(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
+def readable_digest(path):
+    """[digest], or a word that is no SHA-256 if [path] can't be read."""
+    try:
+        return digest(path)
+    except OSError:
+        return 'unreadable'
+
+
 def version(gcode):
     """The OrcaSlicer version that wrote [gcode], as it says itself, or None."""
     match = GENERATED.search(gcode)
@@ -54,15 +62,16 @@ def inputs(folder):
     """A job's files in [folder] and their SHA-256. A 3MF counts by what is in it, as it also holds the time it was made.
     The log is the slicer's own."""
     found = {}
-    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+    try:
+        paths = [p for p in sorted(folder.iterdir()) if not os.path.isdir(p)]
+    except OSError:  # none, or it can't be listed
+        return found
+    for path in paths:
         if path.suffix == '.3mf':
             held = '\n'.join(f'{sha} {n}' for n, sha in sorted(contents(path).items()))
             found[path.name] = hashlib.sha256(held.encode()).hexdigest() if held else 'unreadable'
-        elif path.is_file() and path.suffix != '.log':
-            try:
-                found[path.name] = digest(path)
-            except OSError:
-                found[path.name] = 'unreadable'
+        elif path.suffix != '.log':
+            found[path.name] = readable_digest(path)
     return found
 
 
@@ -84,7 +93,7 @@ def official_run(folder, lock=LOCK):
     def refuse(why):
         raise SystemExit(f'{why}. Run smoke.py reference --case {folder.name}.')
     record, sliced = folder / 'reference/validation.json', folder / 'reference/out.gcode.3mf'
-    if not record.is_file() or not sliced.is_file():
+    if not os.path.isfile(record) or not os.path.isfile(sliced):
         refuse(f'The official Orca {lock["tag"]} has not sliced {folder.name}')
     try:
         run = json.loads(record.read_text())
@@ -109,7 +118,7 @@ def official_run(folder, lock=LOCK):
 
 def fetch(lock, archive):
     """[archive] is the locked AppImage: kept if it is already, downloaded otherwise."""
-    if archive.exists() and digest(archive) == lock['sha256']:
+    if readable_digest(archive) == lock['sha256']:
         return
     partial = archive.with_suffix('.partial')
     subprocess.run(['curl', '-fL', '--retry', '2', '-o', str(partial), lock['url']], check=True)
@@ -183,7 +192,7 @@ def extract(archive, pin):
     root = archive.parent / 'squashfs-root'
     if is_whole(root, pin):
         return root
-    if digest(archive) != pin['sha256']:
+    if readable_digest(archive) != pin['sha256']:
         raise SystemExit(f'{archive} is not the pinned official Orca.')
     (archive.parent / MADE_FROM).unlink(missing_ok=True)
     clear(root)

@@ -60,7 +60,7 @@ def shell(script, **kwargs):
 apk = ROOT / 'app/build/outputs/apk/debug/app-debug.apk'
 installed = adb('shell', 'pm', 'path', pkg, text=True).stdout.split('package:')[-1].strip()
 found = adb('shell', 'sha256sum', installed, text=True).stdout.split() if installed else []
-if not apk.is_file() or found[:1] != [official.digest(apk)]:
+if found[:1] != [official.readable_digest(apk)]:
     raise SystemExit(f"The phone doesn't have the test app that was built here; install {apk.relative_to(ROOT)}.")
 # And that one has to hold the engine as it is now, without its debug symbols, and for Orca the pinned release's resources.
 built, library = ('build/orca/aarch64', 'libpandy_orca.so') if args.engine == 'orca' else ('build/aarch64', 'libpandy_engine.so')

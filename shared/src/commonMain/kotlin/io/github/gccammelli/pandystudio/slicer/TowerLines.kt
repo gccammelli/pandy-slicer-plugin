@@ -30,7 +30,9 @@ object TowerLines {
     fun check(sliced: Map<String, ByteArray>) {
         for ((name, list) in sliced) {
             if (!PLATE.matches(name)) continue
-            val tower = Placement.towerBox(mapOf(name to list)) ?: continue
+            val tower = runCatching { Placement.listedTower(list) }.getOrElse {
+                throw IllegalStateException("Pandy couldn't check that no object prints where the prime tower does: the plate's list of objects can't be read. Slice again.", it)
+            } ?: continue
             val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
             val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
             val shared = try { sliced[name.removeSuffix("json") + "gcode"]?.inputStream()?.bufferedReader()?.useLines { collides(it) } }

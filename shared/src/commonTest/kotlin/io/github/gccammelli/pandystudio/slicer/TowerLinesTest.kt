@@ -41,6 +41,27 @@ class TowerLinesTest {
         assertEquals(true, collides(layer("G91\n; FEATURE: Outer wall\nG1 X-8\nG1 X6 E1\nG90")))
     }
 
+    /** Lines as Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5 wrote them, shortened; both mark a tower the same way. */
+    @Test fun readsTheEnginesOwnTower() {
+        val printed = """
+            ; CHANGE_LAYER
+            ; Z_HEIGHT: 0.4
+            ; LAYER_HEIGHT: 0.2
+            G1  Y235.299   F5400
+            ; FEATURE: Prime tower
+            ; LINE_WIDTH: 0.500000
+            ; WIPE_TOWER_START
+            M204 S10000
+            G1  X17.010 Y236.299  
+            G3  X15.076 Y233.989   I3.844 J-5.182 E0.1156
+            G3  X16.252 Y231.371   I2.922 J-0.261 E0.1140
+            G2  X15.694 Y224.324   I-5.282 J-3.127 E0.2863
+            ; WIPE_TOWER_END
+        """.trimIndent()
+        assertEquals(false, collides(printed, wall(50, 60)))
+        assertEquals(true, collides(printed, "; FEATURE: Outer wall\nG1 X17.010 Y236.299\nG3 X15.076 Y233.989 I3.844 J-5.182 E0.1"))
+    }
+
     @Test fun aPlateThatCantBeComparedIsRefused() {
         val json = "Metadata/plate_1.json" to """{"bbox_objects":[{"id":1000,"name":"wipe_tower","bbox":[20,225,30,235]}]}""".encodeToByteArray()
         fun files(gcode: String) = mapOf(json, "Metadata/plate_1.gcode" to gcode.encodeToByteArray())
@@ -52,6 +73,8 @@ class TowerLinesTest {
             refusal(files(start + layer(wall(22, 28)))))
         TowerLines.check(files(start + layer(wall(50, 60))))
         TowerLines.check(mapOf("Metadata/plate_1.json" to """{"bbox_objects":[]}""".encodeToByteArray()))
+        for (broken in listOf("not JSON", "{}", """{"bbox_objects":[{"id":1000,"name":"wipe_tower","bbox":[20,225]}]}"""))
+            assertTrue(refusal(files(start) + ("Metadata/plate_1.json" to broken.encodeToByteArray())).startsWith("Pandy couldn't check"), broken)
         // A project's plates are compared one by one: one without a tower needs no tower lines, and each with one is checked.
         val bare = "Metadata/plate_2.json" to """{"bbox_objects":[]}""".encodeToByteArray()
         TowerLines.check(files(start + layer(wall(50, 60))) + mapOf(bare, "Metadata/plate_2.gcode" to start.encodeToByteArray()))

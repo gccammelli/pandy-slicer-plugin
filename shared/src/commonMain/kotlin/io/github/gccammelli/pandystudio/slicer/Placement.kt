@@ -103,11 +103,13 @@ object Placement {
      * Where the prime tower of the [sliced] plate stands, as its list of objects says: left, front, right, back in mm, brim
      * and ribs included. Null without a tower.
      */
-    fun towerBox(sliced: Map<String, ByteArray>): List<Double>? = sliced.filterKeys { PLATE.matches(it) }.values.firstNotNullOfOrNull { bytes ->
-        runCatching {
-            val tower = (Json.parseToJsonElement(bytes.decodeToString()).jsonObject["bbox_objects"] as JsonArray).map { it.jsonObject }.first(::isTower)
-            (tower["bbox"] as JsonArray).map { it.jsonPrimitive.double }.takeIf { it.size == 4 }
-        }.getOrNull()
+    fun towerBox(sliced: Map<String, ByteArray>): List<Double>? = sliced.filterKeys { PLATE.matches(it) }.values.firstNotNullOfOrNull { runCatching { listedTower(it) }.getOrNull() }
+
+    /** The tower's box in one plate's list of objects, null when it lists none. Fails when the list can't be read. */
+    fun listedTower(list: ByteArray): List<Double>? {
+        val objects = Json.parseToJsonElement(list.decodeToString()).jsonObject["bbox_objects"] as JsonArray
+        val tower = objects.map { it.jsonObject }.firstOrNull(::isTower) ?: return null
+        return (tower["bbox"] as JsonArray).map { it.jsonPrimitive.double }.also { require(it.size == 4) }
     }
 
     private fun isTower(o: JsonObject) = o["name"]?.jsonPrimitive?.contentOrNull == TOWER_NAME && o["id"]?.jsonPrimitive?.contentOrNull == "$TOWER_ID"

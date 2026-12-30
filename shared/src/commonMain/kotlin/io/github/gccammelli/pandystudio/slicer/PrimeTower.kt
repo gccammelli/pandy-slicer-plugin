@@ -91,10 +91,12 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
      * saves; leaving that in is the margin, 4 to 21 mm on every tower measured (PrimeTowerTest).
      */
     private fun changes(): Double {
-        val line = 1.25 * nozzle; val layer = thinnest
+        val layer = thinnest
+        // The profile's own line width, which some printers set wider (H3C, P3C). Zero leaves it to the engine.
+        val line = number("prime_tower_line_width")?.takeIf { it > 0 } ?: (1.25 * nozzle)
         val width = max(20.0, number("prime_tower_width") ?: 35.0)
         fun lines(volume: Double, line: Double) = ceil(volume / (layer * (line - layer * (1 - PI / 4))) / (width - 2 * line)) * line
-        val ramming = if (nozzles.size > 1) filaments / 2 * lines(4 * PI * 1.75 * 1.75 / 4, 2.5 * nozzle) else 0.0
+        val ramming = if (nozzles.size > 1) (filaments - 1) * lines(4 * PI * 1.75 * 1.75 / 4, 2.5 * nozzle) else 0.0
         // Lines stand apart by this much of their width. Both engines' default is 150%.
         val gap = max(1.0, (setting("prime_tower_infill_gap")?.first?.trim()?.removeSuffix("%")?.toDoubleOrNull() ?: 150.0) / 100.0)
         val depth = (line + primes.sumOf { lines(it, line) } + ramming) * gap

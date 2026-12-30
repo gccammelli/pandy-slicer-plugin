@@ -81,7 +81,7 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val purge = if (filaments > 1) PURGE + (if (nozzles.size > 1) 1.0 else 0.0) + before + max(0.0, rib - RIB / sqrt(2.0)) + if (pointed) 1.5 else 0.0 else 0.0
         // Lines set further apart than by default, or a tower without ribs, can come out deeper than what was measured.
         // A change of nozzles rams besides, which on layers thinner than the usual 0.2 mm takes more than was measured.
-        val heavy = thinnest < 0.08 || nozzles.size > 1 && thinnest < USUAL_LAYER || !ribs || gap > GAP || primes.any { it > PRIME || it / thinnest > PURGE_MEASURED + 1e-6 }
+        val heavy = ownLayers || (number("prime_tower_line_width") ?: 0.0) > 5 * nozzle || thinnest < 0.08 || nozzles.size > 1 && thinnest < USUAL_LAYER || !ribs || gap > GAP || primes.any { it > PRIME || it / thinnest > PURGE_MEASURED + 1e-6 }
         val changed = if (filaments > 1) changes() else 0.0
         val several = if (filaments > 2 || filaments == 2 && heavy) changed + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
             (if (swaps && filaments > 6) SWAPPED else 0.0) else if (changed.isFinite()) 0.0 else changed

@@ -71,6 +71,8 @@ class PrimeTowerTest {
         fun narrow(width: String) = behind(3, 0.2, more = arrayOf("prime_tower_width" to width, "prime_tower_rib_wall" to "0"))
         assertTrue(narrow("10") > narrow("20") + 1, "a tower without ribs narrower than 20 mm is deeper still")
         assertTrue(narrow("4") > narrow("10") + 1, "and narrower than 10 mm")
+        assertTrue(behind(2, 0.2, own = true) > behind(2, 0.2) + 5, "two filaments and objects with their own layer heights")
+        assertTrue(behind(2, 0.2, more = arrayOf("prime_tower_line_width" to "3")) > behind(2, 0.2) + 3, "two filaments and wide lines")
         check(24.2, behind(4, 0.2, more = arrayOf("prime_tower_rib_wall" to "0", "wipe_tower_wall_type" to "rectangle")), "no ribs")
         for ((n, reached) in mapOf(4 to 34.5, 8 to 54.0)) check(reached, PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
             "enable_prime_tower" -> Setting.One("1"); "prime_tower_width" -> Setting.One("60"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4")); else -> null } }.behind, "$n filaments on two nozzles")

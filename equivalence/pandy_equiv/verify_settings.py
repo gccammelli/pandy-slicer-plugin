@@ -81,12 +81,14 @@ def verify(output: Path, inputs: Path, case: dict) -> list[str]:
         for key in set(('filament_max_volumetric_speed', 'filament_density')) | set(changes):
             if key not in filament:
                 errors.append(f'filament profile lacks {key}')
-            elif key in changes and isinstance(filament[key], list) and len(filament[key]) > 1:
-                if len(filaments) > 1:
-                    errors.append(f'cannot verify multi-value {key} across multiple filaments')
-                else:
-                    for n, item in enumerate(filament[key]):
-                        check(key, item, n)
+                continue
+            several = key in changes and isinstance(filament[key], list) and len(filament[key]) > 1
+            if several and len(filaments) == 1:
+                for n, item in enumerate(filament[key]):
+                    check(key, item, n)
+            elif several and len(filament[key]) != len(_values(filament.get('filament_extruder_variant', []))):
+                # With one value per nozzle variant, each has its place among all filaments' variants; other lists don't.
+                errors.append(f'cannot verify multi-value {key} across multiple filaments')
             else:
                 try:
                     expected = _filament_values(actual, filament, key, i)
@@ -100,13 +102,16 @@ def verify(output: Path, inputs: Path, case: dict) -> list[str]:
 
 def _filament_values(actual, filament, key, i):
     """Filament [i]'s expected values of [key], each with its position in the sliced settings. Settings with one value
-    per nozzle variant list every variant of filament 1, then of filament 2: filament_self_index names the filament.
+    per nozzle variant list every variant of filament 1, then of filament 2: filament_self_index names the filament. One
+    value given for such a setting stands for all variants of its filament.
     A ValueError says that the sliced settings don't list exactly the variants that were asked for."""
     values, names = _values(filament[key]), _values(filament.get('filament_extruder_variant', []))
-    if len(values) < 2 or len(values) != len(names):  # one value per filament
-        return [(filament[key], i)]
     owners, variants = _values(actual.get('filament_self_index', [])), _values(actual.get('filament_extruder_variant', []))
     got = len(_values(actual.get(key, [])))
+    if len(values) < 2 or len(values) != len(names):  # one value per filament
+        mine = [n for n, owner in enumerate(owners) if str(owner) == str(i + 1)]
+        listed_by_variant = got == len(owners) and len(owners) > len({str(owner) for owner in owners})
+        return [(filament[key], n) for n in mine] if len(values) == 1 and listed_by_variant and mine else [(filament[key], i)]
     if not len(owners) == len(variants) == got:
         raise ValueError(f'{got} values for {len(variants)} nozzle variants of {len(owners)} filament entries')
     mine = [n for n, owner in enumerate(owners) if str(owner) == str(i + 1)]

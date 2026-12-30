@@ -293,6 +293,20 @@ class EquivalenceTests(unittest.TestCase):
                 self.assertEqual(1, len(errors(wrong)), n)
             self.assertTrue(errors(['25', '40', '21', '29']))  # the two filaments swapped
             self.assertTrue(errors(['21', '29']))  # filament 2 missing
+            # Overrides of each filament's own, one value per nozzle variant, are found at the same places.
+            c['filament_overrides'] = [{key: first[key]}, {key: second[key]}]
+            self.assertEqual([], errors(['21', '29', '25', '40']))
+            self.assertEqual(1, len(errors(['21', '29', '25', '2'])))
+            # One value of each filament's own, where the sliced file lists every nozzle variant.
+            c['filament_overrides'] = [{key: ['23']}, {key: ['27']}]
+            for name, value in (('filament1', {**first, key: ['23']}), ('filament2', {**second, key: ['27']})):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            self.assertEqual([], errors(['23', '23', '27', '27']))
+            for wrong in (['23', '23', '23', '27'], ['23', '23', '27', '23'], ['23', '27', '27', '27']):
+                self.assertEqual(1, len(errors(wrong)), wrong)
+            for name, value in (('filament1', first), ('filament2', second)):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            c['filament_overrides'] = {}
             # Filament 2's High Flow row missing from every list: consistent with itself, but not what was asked for.
             good.update(filament_self_index=['1', '1', '2'], filament_extruder_variant=[*names, names[0]])
             self.assertTrue(errors(['21', '29', '25']))

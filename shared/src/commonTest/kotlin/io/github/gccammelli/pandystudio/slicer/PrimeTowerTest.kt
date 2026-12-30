@@ -2,6 +2,7 @@ package io.github.gccammelli.pandystudio.slicer
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -84,7 +85,10 @@ class PrimeTowerTest {
         for ((prime, layer) in listOf(30.0 to 0.08, 45.0 to 0.2, 45.0 to 0.12)) assertEquals(measured, behind(prime, layer), "$prime at $layer")
         for ((prime, layer) in listOf(31.0 to 0.08, 45.0 to 0.08, 45.0 to 0.1)) assertTrue(behind(prime, layer) > measured + 1, "$prime at $layer: ${behind(prime, layer)}")
         assertTrue(behind(31.0, 0.08, "prime_tower_rib_wall" to "0", "wipe_tower_wall_type" to "rectangle") > measured)
-        assertTrue(behind(45.0, 3.0).isFinite(), "a layer thicker than the line is wide")
+        assertTrue(behind(30.0, 0.2, "prime_tower_infill_gap" to "300%") > measured + 1, "lines far apart")
+        // A layer thicker than the line is wide leaves no tower to slice: the job is refused, not sliced without one.
+        val none = PrimeTower(2, 20.0, List(2) { 45.0 }) { mapOf("enable_prime_tower" to "1", "layer_height" to "0.4", "prime_tower_line_width" to "0.05")[it]?.let { v -> Setting.One(v) } }
+        assertFailsWith<IllegalArgumentException> { Placement.place(plate(256), none) }
     }
 
     @Test fun swappedNozzlesNeedMoreRoomFromSevenFilaments() {

@@ -27,6 +27,9 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
     /** Whether an extruder swaps between several nozzles (H2C). Its tower comes out deeper with seven filaments or more. */
     private val swaps = (setting("extruder_max_nozzle_count") as? Setting.Many)?.values.orEmpty().any { (it.toIntOrNull() ?: 1) > 1 }
 
+    /** The tower's lines stand apart by this much of their width. */
+    private val gap get() = max(1.0, setting("prime_tower_infill_gap")?.first?.trim()?.removeSuffix("%")?.toDoubleOrNull()?.div(100) ?: GAP)
+
     /** Whether the plate gets a tower (Print::has_wipe_tower), if its filaments are changed at all. */
     val printed = flag(false, "enable_prime_tower") && (flag(false, "timelapse_type") ||
         flag(false, "enable_wrapping_detection") && (setting("wrapping_exclude_area") as? Setting.Many)?.values.orEmpty().size > 2 ||
@@ -76,11 +79,13 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val stable = depth(top) + rib + before + SPARE
         // PURGE has the rounded default ribs in it. Changing nozzles takes a little more.
         val purge = if (filaments > 1) PURGE + (if (nozzles.size > 1) 1.0 else 0.0) + before + max(0.0, rib - RIB / sqrt(2.0)) + if (pointed) 1.5 else 0.0 else 0.0
-        val heavy = thinnest < 0.08 || primes.any { it > PRIME || it / thinnest > PURGE_MEASURED + 1e-6 }
-        val several = if (filaments > 2 || filaments == 2 && heavy) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
-            (if (swaps && filaments > 6) SWAPPED else 0.0) else 0.0
-        // Settings no engine slices with (layers thicker than a line is wide) make no number: the engine then refuses.
-        maxOf(stable, purge, several.takeIf { it.isFinite() } ?: 0.0)
+        // Lines set further apart than by default, or a tower without ribs, can come out deeper than what was measured.
+        val heavy = thinnest < 0.08 || !ribs || gap > GAP || primes.any { it > PRIME || it / thinnest > PURGE_MEASURED + 1e-6 }
+        val changed = if (filaments > 1) changes() else 0.0
+        val several = if (filaments > 2 || filaments == 2 && heavy) changed + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
+            (if (swaps && filaments > 6) SWAPPED else 0.0) else if (changed.isFinite()) 0.0 else changed
+        // Not a number with settings no tower can be sliced with (layers thicker than a line is wide): [Placement] refuses.
+        maxOf(stable, purge, several)
     }
 
     /** The thinnest layer the plate may have, the first one included. */
@@ -104,8 +109,6 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val width = max(20.0, number("prime_tower_width") ?: 35.0)
         fun lines(volume: Double, line: Double) = ceil(volume / (layer * (line - layer * (1 - PI / 4))) / (width - 2 * line)) * line
         val ramming = if (nozzles.size > 1) (filaments - 1) * lines(4 * PI * 1.75 * 1.75 / 4, number("prime_tower_ramming_line_width")?.takeIf { it > 0 } ?: (2.5 * nozzle)) else 0.0
-        // Lines stand apart by this much of their width. Both engines' default is 150%.
-        val gap = max(1.0, (setting("prime_tower_infill_gap")?.first?.trim()?.removeSuffix("%")?.toDoubleOrNull() ?: 150.0) / 100.0)
         val depth = (line + primes.sumOf { lines(it, line) } + ramming) * gap
         val side = sqrt(depth * width)
         return line + if (ribs) side else max(side, depth)
@@ -116,6 +119,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         /** The default width of a rib. */
         private const val RIB = 8.0
         private const val PURGE = 32.5
+        /** Both engines' default infill gap. */
+        private const val GAP = 1.5
         /** 30 mm³ at 0.08 mm, in mm³ for each mm of layer: the most two filaments were measured to fit into [PURGE]. */
         private const val PURGE_MEASURED = 375.0
         /** Measured on the H2C with eight filaments: the tower reached 0.6 mm past the room worked out without this. */

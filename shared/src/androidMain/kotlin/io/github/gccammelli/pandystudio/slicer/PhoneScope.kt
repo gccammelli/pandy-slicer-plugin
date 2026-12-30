@@ -29,6 +29,8 @@ object PhoneScope {
 
     private fun check(entries: Map<String, ByteArray>, settings: Map<String, String>, onePlate: Boolean = false) {
         val names = entries.keys.associateBy { it.lowercase() }
+        // Which of the two the engine reads isn't the same question as which was checked here.
+        require(names.size == entries.size) { "This project has files whose names differ only in capitals." }
         require("metadata/slic3r_pe_model.config" !in names) { "This project has unsupported third-party object settings." }
         fun document(name: String): org.w3c.dom.Document? {
             val path = names[name] ?: return null

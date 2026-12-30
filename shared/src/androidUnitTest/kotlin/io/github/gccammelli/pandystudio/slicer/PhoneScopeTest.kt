@@ -21,7 +21,8 @@ class PhoneScopeTest {
         PhoneScope.checkEditor(Zip.write(listOf("3D/3dmodel.model" to "<model/>".encodeToByteArray()), true))
         for (refused in listOf(model("<config>$plate$plate</config>"),
             model("""<config><object><metadata key="post_process" value="script"/></object></config>"""),
-            model("<config/>", listOf("Metadata/Project_Settings.config" to "{}".encodeToByteArray()))))
+            model("<config/>", listOf("Metadata/Project_Settings.config" to "{}".encodeToByteArray())),
+            model("<config/>", listOf("metadata/model_settings.config" to "<config/>".encodeToByteArray()))))
             assertFailsWith<IllegalArgumentException> { PhoneScope.checkEditor(refused) }
         PhoneScope.check(model("<config>$plate$plate</config>"), emptyMap())   // a project as it is may have several
     }

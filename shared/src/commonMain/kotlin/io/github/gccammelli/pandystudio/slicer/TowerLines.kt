@@ -28,6 +28,7 @@ object TowerLines {
     private val PLATE = Regex("Metadata/plate_\\d+\\.json")
     private const val SETTINGS = "Metadata/project_settings.config"
 
+
     /** Left, front, right and back of the plate the file was sliced for, null when its settings don't say. */
     private fun printableArea(settings: ByteArray?): List<Double>? = runCatching {
         val points = (Json.parseToJsonElement(settings!!.decodeToString()).jsonObject["printable_area"] as JsonArray)
@@ -39,7 +40,14 @@ object TowerLines {
      * Fails when an object prints into the tower of a plate, or the [sliced] 3MF's files can't tell, for want of memory too.
      * Each plate that lists a tower is compared by itself: a project can have plates with and without one.
      */
-    fun check(sliced: Map<String, ByteArray>) {
+    fun check(sliced: Map<String, ByteArray>) =
+        check(sliced) { name, read -> sliced[name]?.inputStream()?.bufferedReader()?.useLines(read) }
+
+    /** Whether [check] needs the whole of the file of this name. The G-code it takes line by line. */
+    fun needs(name: String): Boolean = name == SETTINGS || PLATE.matches(name)
+
+    /** As above, with the files [needs] names in [sliced] and [lines] handing over another's lines, null without that file. */
+    fun check(sliced: Map<String, ByteArray>, lines: (String, (Sequence<String>) -> Boolean?) -> Boolean?) {
         val area = printableArea(sliced[SETTINGS])
         for ((name, list) in sliced) {
             if (!PLATE.matches(name)) continue
@@ -52,7 +60,7 @@ object TowerLines {
                 "The prime tower reaches past the edge of the plate: $where. Use fewer filaments or a lower plate and slice again."
             }
             val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
-            val shared = try { sliced[name.removeSuffix("json") + "gcode"]?.inputStream()?.bufferedReader()?.useLines { collides(it) } }
+            val shared = try { lines(name.removeSuffix("json") + "gcode") { collides(it) } }
             catch (e: OutOfMemoryError) { throw IllegalStateException(unchecked, e) }
             check(shared != null) { unchecked }
             check(!shared) { "An object prints where the prime tower does: $where. Move it away from there and slice again." }

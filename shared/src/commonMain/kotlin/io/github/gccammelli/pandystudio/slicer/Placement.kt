@@ -61,6 +61,8 @@ object Placement {
                 Area(max(a.minX, b.minX), max(a.minY, b.minY), min(a.maxX, b.maxX), min(a.maxY, b.maxY))
             }
         val printed = tower?.takeIf { it.printed }
+        // Bambu Studio slices such a job without the tower, all in one filament, so it mustn't reach the engine.
+        require(printed == null || printed.behind.isFinite()) { "No prime tower can be sliced with these settings. Check the layer heights, the tower's line width and what the filaments prime with." }
         val left = max(TOWER_LEFT.toDouble(), printed?.let { it.before + EDGE } ?: 0.0)
         val back = max(TOWER_BACK.toDouble(), printed?.behind ?: 0.0)
         return ceil(reached.minX + left).toInt() to floor(reached.maxY - back).toInt()

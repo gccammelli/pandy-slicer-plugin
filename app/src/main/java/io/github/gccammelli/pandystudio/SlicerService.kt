@@ -133,10 +133,10 @@ class SlicerService : Service() {
                 check(run.ok) { refusal(run) ?: run.outcome?.message ?: "The slicer could not finish." }
                 val sliced = run.output ?: error("No sliced file was produced.")
                 require(sliced.length() in 1..PhoneProtocol.MAX_MODEL.toLong()) { "Sliced file is too large." }
-                val bytes = sliced.readBytes()
                 // A project sliced as it is (server mode) can hold an object in the tower as well as a plate from the editor.
-                // The unpacked files aren't kept: PhoneResults unpacks the project again, and both at once can be too much.
-                TowerLines.check(io.github.gccammelli.pandystudio.io.Zip.read(bytes))
+                // Checked before the file is read into memory.
+                TowerLines.checkFile(sliced)
+                val bytes = sliced.readBytes()
                 val result = if (request != null) PhoneResults.create(request, original, bytes, run.warnings) else {
                     val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }

@@ -9,6 +9,9 @@ import org.xml.sax.SAXException
 
 /** Rejects unsafe per-object or per-layer overrides before invoking the engine. */
 object PhoneScope {
+    /** The files whose content is checked; of the others only the names matter. */
+    private val DOCUMENTS = setOf("metadata/model_settings.config", "metadata/layer_config_ranges.xml")
+
     fun check(model: ByteArray, settings: Map<String, String>) = check(Zip.read(model), settings, onePlate = false)
 
     /**
@@ -16,7 +19,8 @@ object PhoneScope {
      * the presets. Objects may carry settings, such as their filament, but no blocked one.
      */
     fun checkEditor(model: ByteArray) {
-        val entries = Zip.read(model)
+        // Only the settings are unpacked: the model itself can be hundreds of MB (PlacedObjects).
+        val entries = Zip.read(model) { it.lowercase() in DOCUMENTS }
         require(entries.keys.none { it.equals("Metadata/project_settings.config", ignoreCase = true) }) {
             "This project has its own settings, which the editor's job would replace."
         }

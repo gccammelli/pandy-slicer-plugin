@@ -77,6 +77,16 @@ class PrimeTowerTest {
         assertTrue(behind(2, 0.06) > behind(2, 0.08))
     }
 
+    @Test fun twoFilamentsThatPrimeMuchOnThinLayersNeedMoreRoom() {
+        fun behind(prime: Double, layer: Double, vararg more: Pair<String, String>) = PrimeTower(2, 20.0, List(2) { prime }) {
+            (mapOf("enable_prime_tower" to "1", "layer_height" to "$layer", "prime_tower_width" to "35") + more)[it]?.let { v -> Setting.One(v) } }.behind
+        val measured = behind(30.0, 0.2)
+        for ((prime, layer) in listOf(30.0 to 0.08, 45.0 to 0.2, 45.0 to 0.12)) assertEquals(measured, behind(prime, layer), "$prime at $layer")
+        for ((prime, layer) in listOf(31.0 to 0.08, 45.0 to 0.08, 45.0 to 0.1)) assertTrue(behind(prime, layer) > measured + 1, "$prime at $layer: ${behind(prime, layer)}")
+        assertTrue(behind(31.0, 0.08, "prime_tower_rib_wall" to "0", "wipe_tower_wall_type" to "rectangle") > measured)
+        assertTrue(behind(45.0, 3.0).isFinite(), "a layer thicker than the line is wide")
+    }
+
     @Test fun swappedNozzlesNeedMoreRoomFromSevenFilaments() {
         fun behind(n: Int, nozzles: String) = PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
             "enable_prime_tower" -> Setting.One("1"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4"))

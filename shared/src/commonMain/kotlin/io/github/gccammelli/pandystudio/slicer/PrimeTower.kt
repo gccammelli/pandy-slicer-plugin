@@ -65,8 +65,9 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
      * the tower, and what they add lies behind and to the right of the corner. Negative extra length only takes back what
      * the height made them longer, so it isn't counted.
      *
-     * With several filaments the tower may be deeper than its height asks for. [PURGE] is what two take at layers of 0.08 mm
-     * or more, measured on both engines; more filaments, thinner layers and larger prime volumes take what [changes] says. A
+     * With several filaments the tower may be deeper than its height asks for. [PURGE] is what two take when priming 30 mm³
+     * at layers of 0.08 mm, or as much for each mm of layer, measured on both engines; more filaments, thinner layers and
+     * larger prime volumes take what [changes] says. A
      * turned tower can need more than this: such a plate is refused by the engine ([Placement.refusal]).
      */
     val behind = run {
@@ -75,9 +76,11 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val stable = depth(top) + rib + before + SPARE
         // PURGE has the rounded default ribs in it. Changing nozzles takes a little more.
         val purge = if (filaments > 1) PURGE + (if (nozzles.size > 1) 1.0 else 0.0) + before + max(0.0, rib - RIB / sqrt(2.0)) + if (pointed) 1.5 else 0.0 else 0.0
-        val several = if (filaments > 2 || filaments == 2 && (thinnest < 0.08 || primes.any { it > PRIME })) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
+        val heavy = thinnest < 0.08 || primes.any { it > PRIME || it / thinnest > PURGE_MEASURED + 1e-6 }
+        val several = if (filaments > 2 || filaments == 2 && heavy) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
             (if (swaps && filaments > 6) SWAPPED else 0.0) else 0.0
-        maxOf(stable, purge, several)
+        // Settings no engine slices with (layers thicker than a line is wide) make no number: the engine then refuses.
+        maxOf(stable, purge, several.takeIf { it.isFinite() } ?: 0.0)
     }
 
     /** The thinnest layer the plate may have, the first one included. */
@@ -113,6 +116,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         /** The default width of a rib. */
         private const val RIB = 8.0
         private const val PURGE = 32.5
+        /** 30 mm³ at 0.08 mm, in mm³ for each mm of layer: the most two filaments were measured to fit into [PURGE]. */
+        private const val PURGE_MEASURED = 375.0
         /** Measured on the H2C with eight filaments: the tower reached 0.6 mm past the room worked out without this. */
         private const val SWAPPED = 6.0
         /** What both engines prime with when a filament doesn't say, in mm³. */

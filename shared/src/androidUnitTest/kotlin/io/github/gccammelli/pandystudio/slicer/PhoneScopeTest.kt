@@ -26,6 +26,13 @@ class PhoneScopeTest {
         PhoneScope.check(model("<config>$plate$plate</config>"), emptyMap())   // a project as it is may have several
     }
 
+    @Test fun filesThatArentCheckedAreOnlyListed() {
+        for (deflate in listOf(true, false)) {
+            val read = Zip.read(Zip.write(listOf("3D/3dmodel.model" to ByteArray(100) { 1 }, "kept" to byteArrayOf(2)), deflate)) { it == "kept" }
+            assertEquals(listOf("3D/3dmodel.model" to 0, "kept" to 1), read.map { it.key to it.value.size })
+        }
+    }
+
     @Test fun refusesMalformedXmlAndExternalEntities() {
         assertFailsWith<IllegalArgumentException> { PhoneScope.check(model("<config><object>"), emptyMap()) }
         assertFailsWith<IllegalArgumentException> { PhoneScope.check(model("""<!DOCTYPE config [<!ENTITY e SYSTEM "file:///etc/passwd">]><config>&e;</config>"""), emptyMap()) }

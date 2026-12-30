@@ -23,6 +23,39 @@ class PlacedObjectsTest {
         assertEquals(false, PlacedObjects.read(plate("a")).ownLayers)
         val model = "3D/3dmodel.model" to "<build><item /></build>".encodeToByteArray()
         assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "Metadata/layer_heights_profile.txt" to "object_id=1|0;0.2".encodeToByteArray()))).ownLayers)
+        assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "Metadata/layer_config_ranges.xml" to "<objects/>".encodeToByteArray()))).ownLayers)
+    }
+
+    /** A model of one object made of the triangles in the plane at z 0 that start at each of [at], 4 mm wide, placed by [transform]. */
+    private fun pieces(vararg at: Pair<Int, Int>, transform: String = "1 0 0 0 1 0 0 0 1 0 0 0", shared: Boolean = true): ByteArray {
+        val vertices = at.joinToString("") { (x, y) -> listOf(x to y, x + 4 to y, x to y + 4, x + 4 to y + 4).joinToString("") { """<vertex x="${it.first}" y="${it.second}" z="0"/>""" } }
+        val triangles = at.indices.joinToString("") { i ->
+            val v = i * 4
+            """<triangle v1="$v" v2="${v + 1}" v3="${v + 2}"/><triangle v1="${v + if (shared) 1 else 0}" v2="${v + 3}" v3="${v + 2}"/>"""
+        }
+        return Zip.write(listOf("3D/3dmodel.model" to """<model unit="millimeter"><resources><object id="1"><mesh><vertices>$vertices</vertices><triangles>$triangles</triangles></mesh></object></resources><build><item objectid="1" transform="$transform"/></build></model>""".encodeToByteArray()))
+    }
+
+    @Test fun findsAPieceInsideABoxWhenTheObjectReachesOutOfIt() {
+        val box = Placement.Box(10.0, 210.0, 40.0, 240.0)
+        assertEquals(true, PlacedObjects.pieceWithin(pieces(20 to 220, 120 to 120), box), "one piece in, one far off")
+        assertEquals(false, PlacedObjects.pieceWithin(pieces(38 to 220, 120 to 120), box), "a piece that only reaches in")
+        assertEquals(false, PlacedObjects.pieceWithin(pieces(120 to 120), box))
+        assertEquals(true, PlacedObjects.pieceWithin(pieces(0 to 0, 100 to 0, transform = "1 0 0 0 1 0 0 0 1 20 220 0"), box), "where the item puts it")
+        assertEquals(false, PlacedObjects.pieceWithin(pieces(20 to 220, transform = "1 0 0 0 1 0 0 0 1 100 0 0"), box))
+        assertEquals(false, PlacedObjects.pieceWithin("not a model".encodeToByteArray(), box))
+    }
+
+    @Test fun readsTheEditorsOwnFiles() {
+        assertEquals(true, PlacedObjects.pieceWithin(plate("a"), Placement.Box(0.0, 0.0, 200.0, 200.0)))
+        assertEquals(false, PlacedObjects.pieceWithin(plate("a"), Placement.Box(100.0, 100.0, 200.0, 200.0)))
+    }
+
+    @Test fun trianglesThatMeetWithoutSharingVerticesAreOnePiece() {
+        // Two halves of a square, each with vertices of its own at the same spots: inside the box as one only if both are.
+        val square = """<vertex x="38" y="220" z="0"/><vertex x="42" y="220" z="0"/><vertex x="38" y="224" z="0"/><vertex x="38" y="224" z="0"/><vertex x="34" y="220" z="0"/><vertex x="38" y="220" z="0"/>"""
+        val model = Zip.write(listOf("3D/3dmodel.model" to """<model unit="millimeter"><resources><object id="1"><mesh><vertices>$square</vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="3" v2="4" v3="5"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>""".encodeToByteArray()))
+        assertEquals(false, PlacedObjects.pieceWithin(model, Placement.Box(10.0, 210.0, 40.0, 240.0)))
     }
 
     @Test fun countsTagsAcrossReadBufferEdges() {

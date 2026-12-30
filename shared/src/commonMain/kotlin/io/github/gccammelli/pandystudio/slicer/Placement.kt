@@ -2,13 +2,16 @@ package io.github.gccammelli.pandystudio.slicer
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Keeps an editor plate as the user laid it out. Both engines' command lines rearrange a plain 3MF unless told not to:
@@ -86,10 +89,7 @@ object Placement {
         check(plates.isNotEmpty()) { "The sliced file doesn't list its objects." }
         val printed = plates.sumOf { bytes ->
             val listed = runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject["bbox_objects"] as JsonArray }.getOrNull()
-            checkNotNull(listed) { "The sliced file doesn't list its objects." }.count { entry ->
-                val o = entry.jsonObject
-                o["name"]?.jsonPrimitive?.contentOrNull != TOWER_NAME || o["id"]?.jsonPrimitive?.contentOrNull != "$TOWER_ID"
-            }
+            checkNotNull(listed) { "The sliced file doesn't list its objects." }.count { !isTower(it.jsonObject) }
         }
         val missing = placed - printed
         check(missing <= 0) {
@@ -98,6 +98,39 @@ object Placement {
         }
         check(missing == 0) { "The sliced file has objects that aren't on the plate." }
     }
+
+    /** A rectangle of the plate in mm: left, front, right, back. */
+    data class Box(val left: Double, val front: Double, val right: Double, val back: Double) {
+        fun holds(o: Box) = o.left >= left && o.front >= front && o.right <= right && o.back <= back
+    }
+
+    /**
+     * Fails when an object of the [sliced] plate stands inside the prime tower, and returns the tower's box, brim and ribs
+     * included, or null without a tower. Both engines refuse an object that crosses the tower's outline, but not one wholly
+     * within it: with several filaments the two print in the same place. Boxes that only overlap are fine, because the
+     * ribs of a tall tower reach far past its body. An object of separate pieces needs its mesh ([PlacedObjects.pieceWithin]).
+     */
+    fun checkTower(sliced: Map<String, ByteArray>): Box? {
+        var found: Box? = null
+        for (bytes in sliced.filterKeys { PLATE.matches(it) }.values) {
+            val listed = runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject["bbox_objects"] as JsonArray }.getOrNull() ?: continue
+            val (towers, objects) = listed.partition { isTower(it.jsonObject) }
+            val tower = towers.firstOrNull()?.let { box(it.jsonObject) } ?: continue
+            check(objects.none { entry -> box(entry.jsonObject)?.let(tower::holds) == true }) { inTower(tower) }
+            found = tower
+        }
+        return found
+    }
+
+    /** What to tell the user about an object inside the [tower]. */
+    fun inTower(tower: Box): String = "An object stands where the prime tower prints: X ${tower.left.roundToInt()} to ${tower.right.roundToInt()} mm, " +
+        "Y ${tower.front.roundToInt()} to ${tower.back.roundToInt()} mm. Move it away from there and slice again."
+
+    private fun isTower(o: JsonObject) = o["name"]?.jsonPrimitive?.contentOrNull == TOWER_NAME && o["id"]?.jsonPrimitive?.contentOrNull == "$TOWER_ID"
+
+    private fun box(o: JsonObject): Box? = runCatching {
+        (o["bbox"] as JsonArray).map { it.jsonPrimitive.double }.takeIf { it.size == 4 }?.let { Box(it[0], it[1], it[2], it[3]) }
+    }.getOrNull()
 
     /**
      * Whether a line of the engine's output is its refusal of the prime tower's place (sequential_print_clearance_valid and

@@ -49,9 +49,12 @@ CASES = {
     'p1s': (P1S, FEATURES, {}, ()),
     'h2d': (H2D, FEATURES, {}, ()),
     'h2d-two-colours': (H2D, ('cube', 'cylinder'), {}, (H2D[2],)),
+    'h2d-nozzles': (H2D, ('cube', 'cylinder'), {}, (H2D[2],)),
 }
 # The objects of these take the filaments in turn, each in its own colour.
-COLOURED = {'two-colours', 'four-colours', 'h2d-two-colours'}
+COLOURED = {'two-colours', 'four-colours', 'h2d-two-colours', 'h2d-nozzles'}
+# A nozzle chosen for each filament (1 is the left one), here the other way round from the filaments' order.
+MAPPED = {'h2d-nozzles': [2, 1]}
 QUICK = ['cube', 'benchy', 'gear', 'a1']
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -87,10 +90,12 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     selected, models, overrides, more_filaments = CASES[name]
     filaments = [selected[2], *more_filaments]
     colours = cases.COLOURS[:len(filaments)] if name in COLOURED else []
+    nozzles = MAPPED.get(name, [])
+    mapping = ['--filament-map-mode', 'Manual', '--filament-map', ','.join(map(str, nozzles))] if nozzles else []
     case = dict(printer=selected[0], process=selected[1], filaments=filaments,
                 objects=cases.printed_with(cases.plate(*models, overrides=overrides), *(i % max(1, len(colours)) + 1 for i in range(len(models)))),
-                process_overrides=overrides, filament_overrides={}, args=['--strict', *(['--filament-colour', ';'.join(colours)] if colours else [])],
-                **({'filament_colors': colours} if colours else {}), **({'tower_room': cases.FOUR_FILAMENTS_ROOM} if len(filaments) > 2 else {}))
+                process_overrides=overrides, filament_overrides={}, args=['--strict', *(['--filament-colour', ';'.join(colours)] if colours else []), *mapping],
+                **({'filament_colors': colours} if colours else {}), **({'filament_map': [str(n) for n in nozzles]} if nozzles else {}), **({'tower_room': cases.FOUR_FILAMENTS_ROOM} if len(filaments) > 2 else {}))
     if inputs.exists():
         shutil.rmtree(inputs)
     cli = cases.materialise(case, inputs)

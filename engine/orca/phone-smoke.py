@@ -33,7 +33,7 @@ lib = profiles.Presets(resources)
 case = json.loads((ROOT / 'build/orca/smoke' / args.case / 'input/case.json').read_text())
 request = dict(version=1, printer=case['printer'], process=case['process'], filaments=case['filaments'],
                process_overrides=case['process_overrides'], filament_overrides=case['filament_overrides'],
-               printer_includes=lib.includes(case['printer']), **{k: case[k] for k in ('filament_colors',) if k in case})
+               printer_includes=lib.includes(case['printer']), **{k: case[k] for k in ('filament_colors', 'filament_map') if k in case})
 remote_input = f'cache/probe/input/{args.case}'
 remote_output = f'cache/probe/output/{token}'
 

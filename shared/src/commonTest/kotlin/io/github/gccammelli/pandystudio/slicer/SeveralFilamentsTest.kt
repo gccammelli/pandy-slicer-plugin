@@ -91,6 +91,7 @@ class SeveralFilamentsTest {
         assertTrue(back(job("F", "Thick")) > back(job("Thick", "Thick")), "each filament counts with its own volume")
         assertEquals(back(job("Thick", "Thick")), back(job("F", "F", overrides = List(2) { mapOf("filament_prime_volume" to Setting.Many(listOf("70"))) })), "a user's change goes first")
         assertEquals(back(job("F", "Thick")), back(job("F", "F", overrides = listOf(emptyMap(), mapOf("filament_prime_volume" to Setting.Many(listOf("70")))))), "for its own filament only")
+        assertEquals(320 - 37, back(job("F", "F", printer = "Two", map = listOf(1, 2))), "a change of nozzles takes a little more")
         assertTrue(back(job("F", "F", "F")) < 220)
         assertTrue(back(job("F", "F", printer = "Rack")) < back(job("F", "F", printer = "Two")), "changing between an extruder's own nozzles primes more")
         assertTrue(back(job("F", "F", "F", "F", own = true)) < back(job("F", "F", "F", "F")), "thin layers of its own need more passes")

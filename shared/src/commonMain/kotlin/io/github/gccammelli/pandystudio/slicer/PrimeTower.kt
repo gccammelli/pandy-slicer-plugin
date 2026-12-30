@@ -76,11 +76,12 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         maxOf(stable, purge, several)
     }
 
-    /** The thinnest layer the plate may have. */
+    /** The thinnest layer the plate may have, the first one included. */
     private val thinnest: Double get() {
         val layer = number("layer_height")?.takeIf { it > 0 } ?: 0.2
         val least = if (!ownLayers) layer else (setting("min_layer_height") as? Setting.Many)?.values.orEmpty().mapNotNull { it.toDoubleOrNull() }.filter { it > 0 }.minOrNull() ?: 0.08
-        return min(layer, least)
+        val first = number("initial_layer_print_height", "initial_layer_height")?.takeIf { it > 0 } ?: layer
+        return minOf(layer, least, first)
     }
 
     /**

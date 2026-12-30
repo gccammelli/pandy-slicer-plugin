@@ -138,6 +138,7 @@ class SlicerService : Service() {
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }
                     Placement.check(placed!!.count, entries)
+                    Placement.checkTower(entries)?.let { tower -> check(!PlacedObjects.pieceWithin(original, tower)) { Placement.inTower(tower) } }
                     PhoneResult(bytes, org.json.JSONObject().put("version", 1).apply { run.warnings?.let { put("warnings", org.json.JSONArray(it)) } }.toString())
                 }
                 ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(result.file) }

@@ -71,6 +71,8 @@ class PrimeTowerTest {
         for ((n, reached) in mapOf(4 to 34.5, 8 to 54.0)) check(reached, PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
             "enable_prime_tower" -> Setting.One("1"); "prime_tower_width" -> Setting.One("60"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4")); else -> null } }.behind, "$n filaments on two nozzles")
         assertEquals(behind(4, 0.08), behind(4, 0.2, own = true), "layers of its own may be as thin as the printer's thinnest")
+        assertEquals(behind(4, 0.12), behind(4, 0.2, more = arrayOf("initial_layer_print_height" to "0.12")), "the first layer counts too")
+        assertEquals(behind(4, 0.12), behind(4, 0.12, more = arrayOf("initial_layer_print_height" to "0.2")), "a thicker first layer changes nothing")
         assertEquals(behind(2, 0.2), behind(2, 0.08), "two filaments keep the place that was measured for them")
         assertTrue(behind(2, 0.06) > behind(2, 0.08))
     }

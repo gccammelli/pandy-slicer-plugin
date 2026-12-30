@@ -107,7 +107,7 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val layer = thinnest
         // The profile's own line width, which some printers set wider (H3C, P3C). Zero leaves it to the engine.
         val line = number("prime_tower_line_width")?.takeIf { it > 0 } ?: (1.25 * nozzle)
-        val width = max(20.0, number("prime_tower_width") ?: 35.0)
+        val width = max(10.0, number("prime_tower_width") ?: 35.0)
         fun lines(volume: Double, line: Double) = ceil(volume / (layer * (line - layer * (1 - PI / 4))) / (width - 2 * line)) * line
         val ramming = if (nozzles.size > 1) (filaments - 1) * lines(4 * PI * 1.75 * 1.75 / 4, number("prime_tower_ramming_line_width")?.takeIf { it > 0 } ?: (2.5 * nozzle)) else 0.0
         val depth = (line + primes.sumOf { lines(it, line) } + ramming) * gap

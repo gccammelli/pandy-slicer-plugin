@@ -68,6 +68,8 @@ class PrimeTowerTest {
         check(54.6, behind(4, 0.2, prime = 100.0), "a prime volume of 100")
         check(45.5, behind(4, 0.2, more = arrayOf("prime_tower_infill_gap" to "300%")), "a wide gap")
         check(32.1, behind(4, 0.2, more = arrayOf("prime_tower_width" to "35")), "a narrow tower")
+        fun narrow(width: String) = behind(3, 0.2, more = arrayOf("prime_tower_width" to width, "prime_tower_rib_wall" to "0"))
+        assertTrue(narrow("10") > narrow("20") + 1, "a tower without ribs narrower than 20 mm is deeper still")
         check(24.2, behind(4, 0.2, more = arrayOf("prime_tower_rib_wall" to "0", "wipe_tower_wall_type" to "rectangle")), "no ribs")
         for ((n, reached) in mapOf(4 to 34.5, 8 to 54.0)) check(reached, PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
             "enable_prime_tower" -> Setting.One("1"); "prime_tower_width" -> Setting.One("60"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4")); else -> null } }.behind, "$n filaments on two nozzles")

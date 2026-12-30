@@ -91,6 +91,15 @@ class PrimeTowerTest {
         assertFailsWith<IllegalArgumentException> { Placement.place(plate(256), none) }
     }
 
+    @Test fun twoNozzlesNeedMoreRoomOnThinLayers() {
+        fun behind(layer: Double, vararg nozzles: String) = PrimeTower(2, 20.0, List(2) { 30.0 }) { when (it) {
+            "enable_prime_tower" -> Setting.One("1"); "layer_height" -> Setting.One("$layer"); "prime_tower_width" -> Setting.One("60")
+            "nozzle_diameter" -> Setting.Many(nozzles.toList()); else -> null } }.behind
+        for (layer in listOf(0.08, 0.12)) assertTrue(behind(layer, "0.4", "0.4") > behind(layer, "0.4") + 3, "$layer: ${behind(layer, "0.4", "0.4")}")
+        near(behind(0.2, "0.4", "0.4"), behind(0.24, "0.4", "0.4"))
+        near(behind(0.2, "0.4"), behind(0.12, "0.4"))
+    }
+
     @Test fun swappedNozzlesNeedMoreRoomFromSevenFilaments() {
         fun behind(n: Int, nozzles: String) = PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
             "enable_prime_tower" -> Setting.One("1"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4"))

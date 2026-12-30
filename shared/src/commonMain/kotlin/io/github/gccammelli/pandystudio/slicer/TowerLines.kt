@@ -1,5 +1,9 @@
 package io.github.gccammelli.pandystudio.slicer
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -22,18 +26,31 @@ object TowerLines {
     private const val LOW = -50.0
     private const val SIDE = 1250
     private val PLATE = Regex("Metadata/plate_\\d+\\.json")
+    private const val SETTINGS = "Metadata/project_settings.config"
+
+    /** Left, front, right and back of the plate the file was sliced for, null when its settings don't say. */
+    private fun printableArea(settings: ByteArray?): List<Double>? = runCatching {
+        val points = (Json.parseToJsonElement(settings!!.decodeToString()).jsonObject["printable_area"] as JsonArray)
+            .map { point -> point.jsonPrimitive.content.split("x").map { it.toDouble() } }
+        listOf(points.minOf { it[0] }, points.minOf { it[1] }, points.maxOf { it[0] }, points.maxOf { it[1] })
+    }.getOrNull()
 
     /**
      * Fails when an object prints into the tower of a plate, or the [sliced] 3MF's files can't tell, for want of memory too.
      * Each plate that lists a tower is compared by itself: a project can have plates with and without one.
      */
     fun check(sliced: Map<String, ByteArray>) {
+        val area = printableArea(sliced[SETTINGS])
         for ((name, list) in sliced) {
             if (!PLATE.matches(name)) continue
             val tower = runCatching { Placement.listedTower(list) }.getOrElse {
                 throw IllegalStateException("Pandy couldn't check that no object prints where the prime tower does: the plate's list of objects can't be read. Slice again.", it)
             } ?: continue
             val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
+            // The place is worked out before slicing; a tower that came out deeper than that must not be printed off the plate.
+            check(area == null || tower[0] >= area[0] - 0.05 && tower[1] >= area[1] - 0.05 && tower[2] <= area[2] + 0.05 && tower[3] <= area[3] + 0.05) {
+                "The prime tower reaches past the edge of the plate: $where. Use fewer filaments or a lower plate and slice again."
+            }
             val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
             val shared = try { sliced[name.removeSuffix("json") + "gcode"]?.inputStream()?.bufferedReader()?.useLines { collides(it) } }
             catch (e: OutOfMemoryError) { throw IllegalStateException(unchecked, e) }

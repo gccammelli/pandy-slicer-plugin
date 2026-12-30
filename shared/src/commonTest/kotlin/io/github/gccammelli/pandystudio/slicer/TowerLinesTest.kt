@@ -75,6 +75,9 @@ class TowerLinesTest {
         TowerLines.check(mapOf("Metadata/plate_1.json" to """{"bbox_objects":[]}""".encodeToByteArray()))
         for (broken in listOf("not JSON", "{}", """{"bbox_objects":[{"id":1000,"name":"wipe_tower","bbox":[20,225]}]}"""))
             assertTrue(refusal(files(start) + ("Metadata/plate_1.json" to broken.encodeToByteArray())).startsWith("Pandy couldn't check"), broken)
+        fun area(back: Int) = "Metadata/project_settings.config" to """{"printable_area":["0x0","256x0","256x$back","0x$back"]}""".encodeToByteArray()
+        TowerLines.check(files(start + layer(wall(50, 60))) + area(256))
+        assertTrue(refusal(files(start + layer(wall(50, 60))) + area(234)).startsWith("The prime tower reaches past the edge"))
         // A project's plates are compared one by one: one without a tower needs no tower lines, and each with one is checked.
         val bare = "Metadata/plate_2.json" to """{"bbox_objects":[]}""".encodeToByteArray()
         TowerLines.check(files(start + layer(wall(50, 60))) + mapOf(bare, "Metadata/plate_2.gcode" to start.encodeToByteArray()))

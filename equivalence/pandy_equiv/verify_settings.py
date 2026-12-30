@@ -4,6 +4,8 @@ import zipfile
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from .cases import filament_overrides
+
 
 def _values(value):
     return value if isinstance(value, list) else [value]
@@ -75,10 +77,11 @@ def verify(output: Path, inputs: Path, case: dict) -> list[str]:
             else:
                 check(key, expected)
     for i, filament in enumerate(filaments):
-        for key in set(('filament_max_volumetric_speed', 'filament_density')) | set(case['filament_overrides']):
+        changes = filament_overrides(case, i)
+        for key in set(('filament_max_volumetric_speed', 'filament_density')) | set(changes):
             if key not in filament:
                 errors.append(f'filament profile lacks {key}')
-            elif key in case['filament_overrides'] and isinstance(filament[key], list) and len(filament[key]) > 1:
+            elif key in changes and isinstance(filament[key], list) and len(filament[key]) > 1:
                 if len(filaments) > 1:
                     errors.append(f'cannot verify multi-value {key} across multiple filaments')
                 else:

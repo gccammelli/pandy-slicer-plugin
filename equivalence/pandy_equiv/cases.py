@@ -133,6 +133,8 @@ def smoke():
              note="two filaments (prime tower)"),
         make("X1 Carbon", printed_with(plate("cube", "cylinder"), 1, 2), filaments=["Bambu PLA Basic @BBL X1C", "Bambu PLA Matte @BBL X1C"],
              colours=COLOURS[:2], note="two filaments, each printing an object"),
+        make("X1 Carbon", printed_with(plate("cube", "cylinder"), 1, 2), filaments=["Bambu PLA Basic @BBL X1C"] * 2,
+             colours=COLOURS[:2], filament_overrides=[{"nozzle_temperature": ["230"]}, {}], note="two filaments, the first with a temperature of its own"),
         make("P1S", printed_with(plate("cube", "cylinder", "cube", "cylinder"), 1, 2, 3, 4), filaments=[PRINTERS["P1S"][2]] * 4,
              colours=COLOURS, tower_room=FOUR_FILAMENTS_ROOM, note="four filaments, a deep prime tower"),
         make("A1", plate("cube"), overrides={"spiral_mode": "1", "wall_loops": "1", "top_shell_layers": "0", "sparse_infill_density": "0%"}, note="vase mode"),
@@ -273,10 +275,21 @@ def placement_arguments(machine: dict, room=36) -> list:
     return ["--arrange", "0", f"--wipe-tower-x={math.ceil(left + 15)}", f"--wipe-tower-y={math.floor(back - room)}"]
 
 
+def filament_overrides(case: dict, index: int) -> dict:
+    """The changes to filament [index] (from 0): the case's one map for every filament, or its own from a list with one each."""
+    changes = case["filament_overrides"]
+    if not isinstance(changes, list):
+        return changes
+    if len(changes) != len(case["filaments"]):
+        raise ValueError(f"{len(changes)} maps of filament overrides for {len(case['filaments'])} filaments")
+    return changes[index]
+
+
 def materialise(case: dict, d: Path) -> list:
     """Writes the case's input files into [d] and returns the slicer arguments (relative to [d])."""
     d.mkdir(parents=True, exist_ok=True)
-    if BLOCKED_OPTIONS.intersection(case["process_overrides"]) or BLOCKED_OPTIONS.intersection(case["filament_overrides"]):
+    changes = [filament_overrides(case, i) for i in range(len(case["filaments"]))]
+    if any(BLOCKED_OPTIONS.intersection(c) for c in [case["process_overrides"], *changes]):
         raise ValueError("The case contains an option blocked by the app")
     resolved = resolved_profiles(case)
     left, front, right, back = _area(resolved["machine"].get("printable_area") or []) or (0, 0, 256, 256)
@@ -301,7 +314,7 @@ def materialise(case: dict, d: Path) -> list:
     for i, f in enumerate(case["filaments"], start=1):
         name = f"case filament {i}"
         fil = {**resolved["filaments"][i - 1], "type": "filament", "name": name, "from": "User", "inherits": f, "filament_settings_id": [name],
-               "compatible_printers": [case["printer"]], **case["filament_overrides"]}
+               "compatible_printers": [case["printer"]], **changes[i - 1]}
         (d / f"filament{i}.json").write_text(json.dumps(fil, indent=1))
         fil_files.append(f"filament{i}.json")
     (d / "case.json").write_text(json.dumps(case, indent=1, sort_keys=True))

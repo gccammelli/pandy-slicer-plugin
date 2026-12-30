@@ -24,6 +24,9 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
     private val nozzles = (setting("nozzle_diameter") as? Setting.Many)?.values.orEmpty().mapNotNull { it.toDoubleOrNull() }
     private val nozzle = nozzles.maxOrNull() ?: number("nozzle_diameter") ?: 0.4
 
+    /** Whether an extruder swaps between several nozzles (H2C). Its tower comes out deeper with seven filaments or more. */
+    private val swaps = (setting("extruder_max_nozzle_count") as? Setting.Many)?.values.orEmpty().any { (it.toIntOrNull() ?: 1) > 1 }
+
     /** Whether the plate gets a tower (Print::has_wipe_tower), if its filaments are changed at all. */
     val printed = flag(false, "enable_prime_tower") && (flag(false, "timelapse_type") ||
         flag(false, "enable_wrapping_detection") && (setting("wrapping_exclude_area") as? Setting.Many)?.values.orEmpty().size > 2 ||
@@ -72,7 +75,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val stable = depth(top) + rib + before + SPARE
         // PURGE has the rounded default ribs in it. Changing nozzles takes a little more.
         val purge = if (filaments > 1) PURGE + (if (nozzles.size > 1) 1.0 else 0.0) + before + max(0.0, rib - RIB / sqrt(2.0)) + if (pointed) 1.5 else 0.0 else 0.0
-        val several = if (filaments > 2 || filaments == 2 && (thinnest < 0.08 || primes.any { it > PRIME })) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE else 0.0
+        val several = if (filaments > 2 || filaments == 2 && (thinnest < 0.08 || primes.any { it > PRIME })) changes() + max(rib, RIB / sqrt(2.0)) + before + SPARE + (if (pointed) 1.5 else 0.0) +
+            (if (swaps && filaments > 6) SWAPPED else 0.0) else 0.0
         maxOf(stable, purge, several)
     }
 
@@ -96,7 +100,7 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         val line = number("prime_tower_line_width")?.takeIf { it > 0 } ?: (1.25 * nozzle)
         val width = max(20.0, number("prime_tower_width") ?: 35.0)
         fun lines(volume: Double, line: Double) = ceil(volume / (layer * (line - layer * (1 - PI / 4))) / (width - 2 * line)) * line
-        val ramming = if (nozzles.size > 1) (filaments - 1) * lines(4 * PI * 1.75 * 1.75 / 4, 2.5 * nozzle) else 0.0
+        val ramming = if (nozzles.size > 1) (filaments - 1) * lines(4 * PI * 1.75 * 1.75 / 4, number("prime_tower_ramming_line_width")?.takeIf { it > 0 } ?: (2.5 * nozzle)) else 0.0
         // Lines stand apart by this much of their width. Both engines' default is 150%.
         val gap = max(1.0, (setting("prime_tower_infill_gap")?.first?.trim()?.removeSuffix("%")?.toDoubleOrNull() ?: 150.0) / 100.0)
         val depth = (line + primes.sumOf { lines(it, line) } + ramming) * gap
@@ -109,6 +113,8 @@ class PrimeTower(val filaments: Int, private val height: Double?, private val pr
         /** The default width of a rib. */
         private const val RIB = 8.0
         private const val PURGE = 32.5
+        /** Measured on the H2C with eight filaments: the tower reached 0.6 mm past the room worked out without this. */
+        private const val SWAPPED = 6.0
         /** What both engines prime with when a filament doesn't say, in mm³. */
         const val PRIME = 45.0
         /** Height to least depth, in mm: WipeTower::min_depth_per_height, WipeTower.cpp:1716 in Bambu Studio 02.09.02.65 and :1696 in OrcaSlicer 2.5.4. */

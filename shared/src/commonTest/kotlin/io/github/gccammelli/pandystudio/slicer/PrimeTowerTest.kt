@@ -77,6 +77,14 @@ class PrimeTowerTest {
         assertTrue(behind(2, 0.06) > behind(2, 0.08))
     }
 
+    @Test fun swappedNozzlesNeedMoreRoomFromSevenFilaments() {
+        fun behind(n: Int, nozzles: String) = PrimeTower(n, 20.0, List(n) { 30.0 }) { when (it) {
+            "enable_prime_tower" -> Setting.One("1"); "nozzle_diameter" -> Setting.Many(listOf("0.4", "0.4"))
+            "extruder_max_nozzle_count" -> Setting.Many(listOf("1", nozzles)); else -> null } }.behind
+        for (n in listOf(7, 8, 16)) near(behind(n, "1") + 6, behind(n, "6"))
+        near(behind(6, "1"), behind(6, "6"))
+    }
+
     /** The comparison with the official build gives its plate of four filaments this place (cases.py, FOUR_FILAMENTS_ROOM). */
     @Test fun theComparisonsPlateHasTheAppsPlace() {
         // The width in the P1S's "0.20mm Standard @BBL X1C".

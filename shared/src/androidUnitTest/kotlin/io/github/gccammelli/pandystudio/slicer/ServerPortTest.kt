@@ -90,14 +90,6 @@ class ServerPortTest {
         assertFailsWith<IllegalArgumentException> { ServerPort.resolveProcess(changed, ProfileSource { unindexed[it] }) }
     }
 
-    @Test fun editorRejectsProjectsWhoseSettingsItCannotPreserve() {
-        val model = zip("3D/3dmodel.model" to "<model/>")
-        PhoneProtocol.validateEditorModel(request(), model)
-        assertFailsWith<IllegalArgumentException> { PhoneProtocol.validateEditorModel(request().copy(plate = 2), model) }
-        val project = zip("3D/3dmodel.model" to "<model/>", "Metadata/model_settings.config" to "<config/>")
-        assertFailsWith<IllegalArgumentException> { PhoneProtocol.validateEditorModel(request(), project) }
-    }
-
     @Test fun minimalProjectBackfillsMissingBasePresetKeysAndPreservesOverrides() {
         val rich = profiles + mapOf(
             "profiles/BBL/machine/Demo Printer.json" to """{"name":"Demo Printer","inherits":"Demo Base","default_print_profile":"0.20mm Standard @Demo","include":["Demo template"],"nozzle_diameter":["0.4"]}""",

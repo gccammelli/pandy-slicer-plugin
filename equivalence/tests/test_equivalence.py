@@ -115,6 +115,19 @@ class EquivalenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.materialise({**c, 'process_overrides': {'post_process': 'bad'}}, p)
 
+    def test_materialise_gives_each_filament_its_own_overrides_like_the_app(self):
+        pla = cases.PRINTERS["X1 Carbon"][2]
+        own = [{"nozzle_temperature": ["231"]}, {}]
+        case = cases.make("X1 Carbon", filaments=[pla, pla], filament_overrides=own)
+        with tempfile.TemporaryDirectory() as tmp:
+            cases.materialise(case, Path(tmp))
+            temperatures = [json.loads((Path(tmp) / f"filament{i}.json").read_text())["nozzle_temperature"] for i in (1, 2)]
+        self.assertEqual(temperatures[0], ["231"])
+        self.assertNotEqual(temperatures[1], ["231"])
+        for bad in ([{}], [{}, {"post_process": "x"}]):
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+                cases.materialise(cases.make("X1 Carbon", filaments=[pla, pla], filament_overrides=bad), Path(tmp))
+
     def test_materialise_passes_nozzle_volume_types_like_the_app(self):
         # The same command line as SliceJob.arguments() (NozzleVolumeTypeTest in the app): the option before --slice.
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
@@ -149,7 +162,7 @@ class EquivalenceTests(unittest.TestCase):
     def test_every_coloured_smoke_plate_uses_all_its_filaments(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):
             coloured = [c for c in cases.smoke() if '--filament-colour' in c['args']]
-        self.assertEqual(5, len(coloured))
+        self.assertEqual(6, len(coloured))
         for c in coloured:
             self.assertGreater(len(c['filaments']), 1, c['note'])
             self.assertEqual(set(range(1, len(c['filaments']) + 1)), {o['filament'] for o in c['objects']}, c['note'])

@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +53,7 @@ def contents(threemf):
     try:
         with zipfile.ZipFile(threemf) as z:
             return {n: hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}
-    except (OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
+    except Exception:  # each way of packing has errors of its own for a damaged file, and new versions of Python add more
         return {}
 
 

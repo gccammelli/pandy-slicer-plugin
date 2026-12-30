@@ -625,6 +625,36 @@ def test_glibc_is_unpacked_whole_or_downloaded_again(tmp_path, build_script):
     assert run.returncode and 'Run this again' in run.stderr and not (glibc / 'glibc-2.39.tar.xz').exists()
 
 
+def test_bambu_studios_phone_engine_is_linked_again_with_another_maths_library(tmp_path):
+    """The lines of the script itself, with a maths library that is only a word."""
+    text = (ORCA.parent / 'build-engine.sh').read_text()
+    start = text.index('    rm -f libpandy-x86libm.a\n')
+    before = text[start:text.index('  if [ ! -f \\$B/build.ninja ]')].removesuffix('  fi\n')
+    after = next(line for line in text.splitlines() if line.lstrip().startswith('sha256sum') and '> \\$B/x86libm.sha256' in line)
+    engine, glibc = tmp_path / 'build/aarch64/engine', tmp_path / 'build/glibc'
+    engine.mkdir(parents=True)
+    glibc.mkdir()
+
+    def build(word, finish=True):
+        """Whether the engine that was there is linked again."""
+        program(tmp_path / 'engine/x86-libm/build.sh', f'[ ! -e libpandy-x86libm.a ] && echo {word} > libpandy-x86libm.a')
+        lines = f'B=build/aarch64/engine; cd build/glibc\n{before}'.replace('/repo', str(tmp_path)).replace('\\$', '$')
+        subprocess.run(['bash', '-ec', lines], cwd=tmp_path, check=True)
+        again = not (engine / 'pandy-engine').exists()
+        (engine / 'pandy-engine').touch()
+        if finish:
+            subprocess.run(['bash', '-ec', 'B=build/aarch64/engine; ' + after.replace('\\$', '$')], cwd=tmp_path, check=True)
+        return again
+    (engine / 'pandy-engine').touch()
+    assert build('old')  # nothing says which library it is linked with
+    assert not build('old')
+    assert build('new')
+    (glibc / 'libpandy-x86libm.a').write_text('newer')  # made by Orca's build in the meantime, which has it in the same place
+    assert build('newer') and not build('newer')
+    assert build('last', finish=False) and build('last')  # broken off while linking
+    assert build('another', finish=False) and build('last')  # and then back to the library from before
+
+
 def test_the_build_scripts_keep_the_records():
     deps, engine, package = ((ORCA / name).read_text() for name in ('build-deps.sh', 'build-engine.sh', 'package.py'))
     order = [text.index(part) for text, parts in ((deps, ('docker/check.sh', 'made_from.py" start deps', 'docker run', 'check-nlopt.sh', 'made_from.py" done deps')),
@@ -732,6 +762,24 @@ def test_inputs_that_cannot_be_read_are_refused(workspace, spoil, request):
     spoil(job)
     for run in (script(workspace, GENERATE), script(workspace, 'engine/orca/phone-smoke.py', '--serial', 'none')):
         assert run.returncode and 'model.3mf' in run.stderr and 'changed since the official run' in run.stderr
+
+
+@pytest.mark.parametrize('packed', [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA], ids=['stored', 'deflate', 'bzip2', 'lzma'])
+def test_a_3mf_that_is_damaged_anywhere_counts_as_unreadable(tmp_path, packed):
+    """Every byte in turn: what comes out is the same as before, or nothing, and never an error."""
+    file = tmp_path / 'out.gcode.3mf'
+    with zipfile.ZipFile(file, 'w', packed) as z:
+        z.writestr(zipfile.ZipInfo('Metadata/ä.gcode'), 'G1 X1\n' * 20, packed)
+    whole, before = file.read_bytes(), reference.contents(file)
+    assert len(before) == 1
+    refused = 0
+    for n in range(len(whole)):
+        for value in (0, 255, whole[n] ^ 1):
+            file.write_bytes(whole[:n] + bytes([value]) + whole[n + 1:])
+            found = reference.contents(file)
+            assert not found or list(found.values()) == list(before.values())
+            refused += not found
+    assert refused > len(whole) / 2
 
 
 def test_a_model_counts_by_what_is_in_it(tmp_path):

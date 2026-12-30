@@ -71,7 +71,7 @@ try:
         if current and args.engine == 'orca':
             with zipfile.ZipFile(z.open('assets/orca-resources.zip')) as packed:
                 current = packed.read('pandy/source.json') == (ROOT / 'engine/orca/source.json').read_bytes()
-except (OSError, KeyError, zipfile.BadZipFile):  # one of them is missing or broken
+except Exception:  # one of them is missing or broken, for which zipfile has many errors
     current = False
 if not current:
     raise SystemExit(f'{apk.relative_to(ROOT)} holds another {args.engine} engine than the one built here; package it and build the app again.')

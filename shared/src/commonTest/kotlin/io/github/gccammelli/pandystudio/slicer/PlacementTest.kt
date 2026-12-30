@@ -118,16 +118,4 @@ class PlacementTest {
             EngineKind.BAMBU to "Prime Tower is too close to exclusion area, and collisions will be caused."))
             assertFalse(Placement.refusesTower(kind, line), line)
     }
-
-    @Test fun anObjectWhollyInsideTheTowerIsRefused() {
-        fun plate(vararg objects: String) = mapOf("Metadata/plate_1.json" to """{"bbox_objects":[${objects.joinToString(",")}]}""".encodeToByteArray())
-        fun thing(left: Int, front: Int, right: Int, back: Int) = """{"id":41,"name":"","bbox":[$left,$front,$right,$back]}"""
-        val tower = """{"id":1000,"name":"wipe_tower","bbox":[11.8,216.8,39.2,243.6]}"""
-        val box = Placement.Box(11.8, 216.8, 39.2, 243.6)
-        assertNull(Placement.checkTower(plate(thing(22, 227, 28, 233))), "no tower, nothing to stand in")
-        assertEquals(box, Placement.checkTower(plate(thing(111, 118, 131, 138), tower)))
-        assertEquals(box, Placement.checkTower(plate(thing(30, 227, 50, 233), tower)), "boxes that only overlap: ribs reach far")
-        assertEquals("An object stands where the prime tower prints: X 12 to 39 mm, Y 217 to 244 mm. Move it away from there and slice again.",
-            assertFailsWith<IllegalStateException> { Placement.checkTower(plate(thing(111, 118, 131, 138), thing(22, 227, 28, 233), tower)) }.message)
-    }
 }

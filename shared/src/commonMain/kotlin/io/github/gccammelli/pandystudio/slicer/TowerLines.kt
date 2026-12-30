@@ -1,0 +1,120 @@
+package io.github.gccammelli.pandystudio.slicer
+
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Refuses a plate on which an object prints where the prime tower prints. Both engines refuse one that crosses the tower's
+ * outline, but not one wholly within it, not even one that only gets out above the tower's top. So the printed lines are
+ * compared, layer by layer: the plate is cut into squares of [CELL] mm, and more than [SHARED] of them that have both a
+ * line of the tower and one of anything else on the same layer refuse it. What stands in a hollow of the tower is fine.
+ */
+object TowerLines {
+    private const val CELL = 0.4
+    private const val SHARED = 3
+    /** The squares reach from [LOW] mm for [SIDE] of them both ways: past every printer's plate. */
+    private const val LOW = -50.0
+    private const val SIDE = 1250
+    private val GCODE = Regex("Metadata/plate_\\d+\\.gcode")
+
+    /** Fails when an object prints into the tower, or the [sliced] 3MF's files can't tell, for want of memory too. */
+    fun check(sliced: Map<String, ByteArray>) {
+        val tower = Placement.towerBox(sliced) ?: return
+        val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
+        val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
+        val shared = try {
+            val plates = sliced.filterKeys { GCODE.matches(it) }.values
+            check(plates.isNotEmpty()) { unchecked }
+            plates.map { bytes -> bytes.inputStream().bufferedReader().useLines { collides(it) } }
+        } catch (e: OutOfMemoryError) { throw IllegalStateException(unchecked, e) }
+        check(shared.none { it == null }) { unchecked }
+        check(shared.none { it == true }) { "An object prints where the prime tower does: $where. Move it away from there and slice again." }
+    }
+
+    /** Whether something prints into the tower, or null when the G-code has no tower lines to compare with. */
+    internal fun collides(lines: Sequence<String>): Boolean? {
+        // The layer that last put a line of the tower, or of anything else, into each square.
+        val tower = IntArray(SIDE * SIDE)
+        val other = IntArray(SIDE * SIDE)
+        var layer = 1
+        var shared = 0
+        var found = false
+        var towerSeen = false
+        var x = 0.0; var y = 0.0; var e = 0.0
+        var absolute = true; var absoluteE = true
+        var feature = ""
+        var inTower = false
+        fun mark(px: Double, py: Double, isTower: Boolean) {
+            val column = floor((px - LOW) / CELL).toInt(); val row = floor((py - LOW) / CELL).toInt()
+            if (column !in 0 until SIDE || row !in 0 until SIDE) return
+            val cell = row * SIDE + column
+            val own = if (isTower) tower else other
+            if (own[cell] == layer) return
+            own[cell] = layer
+            if ((if (isTower) other else tower)[cell] == layer && ++shared > SHARED) found = true
+        }
+        for (line in lines) {
+            val text = line.trimStart()
+            if (text.startsWith(';')) {
+                val comment = text.substring(1).trim()
+                when {
+                    comment == "CHANGE_LAYER" -> { layer++; shared = 0 }
+                    comment.startsWith("FEATURE:") -> feature = comment.substringAfter(':').trim()
+                    comment.startsWith("TYPE:") -> feature = comment.substringAfter(':').trim()
+                    comment == "WIPE_TOWER_START" -> inTower = true
+                    comment == "WIPE_TOWER_END" -> inTower = false
+                }
+                continue
+            }
+            val words = text.substringBefore(';').split(' ', '\t').filter { it.isNotEmpty() }
+            val command = words.firstOrNull() ?: continue
+            when (command) {
+                "G90" -> { absolute = true; continue }
+                "G91" -> { absolute = false; continue }
+                "M82" -> { absoluteE = true; continue }
+                "M83" -> { absoluteE = false; continue }
+                "G0", "G1", "G2", "G3", "G92" -> Unit
+                else -> continue
+            }
+            var nx: Double? = null; var ny: Double? = null; var ne: Double? = null; var i = 0.0; var j = 0.0
+            for (k in 1 until words.size) {
+                val value = words[k].substring(1).toDoubleOrNull() ?: continue
+                when (words[k][0]) { 'X' -> nx = value; 'Y' -> ny = value; 'E' -> ne = value; 'I' -> i = value; 'J' -> j = value }
+            }
+            if (command == "G92") { ne?.let { e = it }; continue }
+            val toX = nx?.let { if (absolute) it else x + it } ?: x
+            val toY = ny?.let { if (absolute) it else y + it } ?: y
+            val extrudes = command != "G0" && ne != null && (if (absoluteE) ne > e else ne > 0)
+            val arc = command == "G2" || command == "G3"
+            val moves = toX != x || toY != y || arc && (i != 0.0 || j != 0.0)
+            if (extrudes && moves) {
+                val isTower = inTower || feature.equals("Prime tower", ignoreCase = true)
+                // The printer's own start code and the skirt round everything aren't an object's.
+                if (isTower || feature.isNotEmpty() && !feature.equals("Custom", ignoreCase = true) && !feature.equals("Skirt", ignoreCase = true)) {
+                    if (isTower) towerSeen = true
+                    if (arc) {
+                        val cx = x + i; val cy = y + j; val radius = hypot(i, j)
+                        val from = atan2(y - cy, x - cx)
+                        var sweep = atan2(toY - cy, toX - cx) - from
+                        if (command == "G2") { while (sweep >= -1e-9) sweep -= 2 * PI } else { while (sweep <= 1e-9) sweep += 2 * PI }
+                        val steps = ceil(radius * kotlin.math.abs(sweep) / (CELL / 2)).toInt().coerceIn(1, 20_000)
+                        for (step in 0..steps) { val angle = from + sweep * step / steps; mark(cx + radius * cos(angle), cy + radius * sin(angle), isTower) }
+                    } else {
+                        val steps = ceil(hypot(toX - x, toY - y) / (CELL / 2)).toInt().coerceIn(1, 20_000)
+                        for (step in 0..steps) mark(x + (toX - x) * step / steps, y + (toY - y) * step / steps, isTower)
+                    }
+                    if (found) return true
+                }
+            }
+            x = toX; y = toY
+            if (ne != null) e = if (absoluteE) ne else e + ne
+        }
+        return if (towerSeen) false else null
+    }
+}

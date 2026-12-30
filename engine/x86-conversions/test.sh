@@ -4,7 +4,9 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); QEMU=${PANDY_QEMU:-/usr/bin/qemu-aarch64-static}
 [ -x "$QEMU" ] || { echo "No emulator at $QEMU: set PANDY_QEMU"; exit 1; }
-sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -v "$QEMU:/usr/bin/qemu-aarch64-static:ro" -w /repo pandy-studio-build bash -euo pipefail -c '
+STUDIO_IMAGE=${STUDIO_IMAGE:-pandy-studio-build}
+"$ROOT/engine/docker/check.sh" "$STUDIO_IMAGE"
+sudo -n docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/repo" -v "$QEMU:/usr/bin/qemu-aarch64-static:ro" -w /repo "$STUDIO_IMAGE" bash -euo pipefail -c '
   bash engine/x86-conversions/build.sh; O=build/x86-conversions; F="-DNDEBUG -std=gnu++17 -fsigned-char engine/x86-conversions/test.cpp"
   for opt in -O3 -O2 -O0 -O2,-fno-math-errno; do
     x86_64-linux-gnu-g++-13 ${opt/,/ } $F -o $O/x86_64

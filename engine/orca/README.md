@@ -35,7 +35,23 @@ python3 engine/orca/package.py
 Builds default to two concurrent compiler processes. `make` recipes that request
 unbounded parallelism are capped by the wrapper in this directory. Override
 `JOBS` when appropriate for available memory, and `ORCA_IMAGE` to build in
-another image than `pandy-orca-build`.
+another image than `pandy-orca-build`. The image keeps a copy of the
+`docker/Dockerfile` it was built from, and of the `../docker/Dockerfile` of the
+image below it. The build scripts, `smoke.py` and `tests/eigen-parity.sh` refuse
+an image whose copies aren't the current ones, or that lacks a package of
+`docker/packages.txt`. After a change to either Dockerfile, build
+the images again and write the list anew:
+
+```sh
+engine/orca/docker/check.sh --packages pandy-orca-build > engine/orca/docker/packages.txt
+```
+
+The build scripts record in each build folder what it was made from
+(`made_from.py`): the pinned commit, the image and every file in `engine/` that
+has a part in it. They empty a folder that is from something else, or whose build was
+broken off, and build it anew, the libraries in about 15 minutes per architecture. `smoke.py`,
+`package.py`, `phone-smoke.py` and `tests/eigen-parity.sh` refuse one without a
+matching record.
 
 `docker/Dockerfile` installs from Ubuntu's archive as it was on 2026-11-07
 (snapshot.ubuntu.com), because the archive itself only keeps the newest GCC 14.
@@ -94,7 +110,7 @@ Eigen 5 needs three more, because its NEON code differs from its SSE2 code:
   onto the low one, (a0+a2)+(a1+a3). `no-fma.h` gives NEON the SSE2 order.
 * It gives NEON a two-float half packet, which SSE2 has not. Three-float vectors
   (`Vec3f`: normals, ray directions) were then summed (a0+a1)+a2 instead of
-  a0+(a1+a2). `build-engine.sh` names the full packet as its own half in the
+  a0+(a1+a2). `build-deps.sh` names the full packet as its own half in the
   arm64 dependency tree's installed copy of
   `Eigen/src/Core/arch/NEON/PacketMath.h`, as SSE2 does, and fails if those two
   lines are not found. The pinned Orca source is not changed.
@@ -109,17 +125,23 @@ before anything else after an Eigen update.
 ## Updating Orca
 
 1. Check that the upstream release is published and set its tag, commit, AppImage
-   URL and SHA-256 in `source.json`.
+   URL and SHA-256 in `source.json`. Then set `extracted_sha256` to what
+   `reference.py --checksum` prints: every use of the official build checks the
+   whole extracted folder against it. It needs room for two extractions
+   and five times the AppImage, 2.4 GB for 2.5.5.
 2. Compare the two source trees: `deps/`, CMake files, `src/OrcaSlicer.cpp`,
    `PrintConfig.cpp`, `Tab.cpp`, `resources/profiles/BBL*` and the AppImage's
    `.comment` section. Start-up code that newly calls the desktop GUI needs an
    entry in `headless.c`, or the engine aborts.
 3. Set the version in `EngineKind.kt` and in the documents that name it.
-4. In a workspace used for an earlier release, move `third_party/orcaslicer` and
-   the `deps` and `engine` folders under `build/orca/<arch>` away: the checkout
-   helper refuses another release's source, and CMake keeps the paths of the
-   last configuration. Run `checkout.py`, then `reference.py`, which replaces an
-   outdated AppImage and its extraction.
+4. In a workspace used for an earlier release, move `third_party/orcaslicer`
+   away: the checkout helper refuses another release's source. The build scripts
+   empty the build folders themselves. Run `checkout.py`, then `reference.py`, which replaces an
+   outdated AppImage and an extraction that isn't complete. `smoke.py` and the
+   job fixture refuse another checkout or reference, `smoke.py` and
+   `phone-smoke.py` refuse an official run that isn't the pinned release's or
+   had other inputs or another image, and `smoke.py` replaces
+   resources that an earlier `package.py` left in the phone build's package.
 5. Run `smoke.py reference --all`, then regenerate the job fixture with
    `shared/src/androidUnitTest/resources/generate-orca-parity.py`.
 6. Build both architectures, run `tests/eigen-parity.sh`, `smoke.py engine --all`
@@ -170,8 +192,15 @@ sudo docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo \
 
 The runner `arm64` slices with the phone build under `qemu-aarch64-static`, for
 looking into an ARM difference without a phone. The build image does not carry
-qemu; derive a local one that adds the `qemu-user-static` package and run
-`smoke.py arm64` in it. It is slow (Benchy takes many minutes) and does not
+qemu, so make another one from it, again after every change to
+`docker/Dockerfile`, and run `smoke.py arm64` and `tests/eigen-parity.sh` in that:
+
+```sh
+printf 'FROM pandy-orca-build\nRUN apt-get update && apt-get install -y --no-install-recommends qemu-user-static\n' |
+  sudo docker build -t pandy-orca-qemu -
+```
+
+It is slow (Benchy takes many minutes) and does not
 replace the phone checks below. Jobs are pinned to one CPU so that timings are
 comparable; `--unpinned` uses all of them, and the G-code must not change.
 
@@ -194,7 +223,8 @@ python3 engine/orca/phone-smoke.py --serial SERIAL --check server-refusal
 python3 engine/orca/phone-smoke.py --serial SERIAL --check unknown-engine
 ```
 
-The probe is guarded by Android's DUMP permission and accepts only testbed
+`phone-smoke.py` refuses a phone whose app isn't the APK built here, and an APK
+with another engine than the last one built. The probe is guarded by Android's DUMP permission and accepts only testbed
 package IDs. It exercises the production Messenger service and never sends a
 file to a printer. Phone evidence is saved under `build/orca/phones/<serial>`.
 Cross-architecture G-code differences are reported explicitly; successful

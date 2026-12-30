@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'equivalence'))
+import made_from
 from pandy_equiv.schema import check, parse
 from pandy_equiv.layout import ORCA_NOT_SHOWN, ORCA_UNKNOWN, tabs
 
@@ -18,6 +19,7 @@ subprocess.run([sys.executable, str(ROOT / 'engine/orca/reference.py')], check=T
 subprocess.run([sys.executable, str(ROOT / 'engine/orca/headers.py')], check=True)
 source = ROOT / 'third_party/orcaslicer'
 exe = ROOT / 'build/orca/aarch64/engine/pandy-engine'
+made_from.check('engine', 'aarch64')
 header = exe.read_bytes()[:64]
 if header[:5] != b'\x7fELF\x02' or header[18:20] != b'\xb7\x00':
     raise SystemExit('Orca engine is not an ARM64 ELF executable.')
@@ -30,7 +32,8 @@ for folder in (package, out):
     if folder.exists():
         shutil.rmtree(folder)
 (package / 'bin').mkdir(parents=True)
-shutil.copy2(exe, package / 'bin/pandy-engine')
+(out / 'jniLibs/arm64-v8a').mkdir(parents=True)
+made_from.copy_engine('aarch64', package / 'bin/pandy-engine', out / 'jniLibs/arm64-v8a/libpandy_orca.so')
 resources = ROOT / 'build/orca/reference/squashfs-root/resources'
 # Match the existing Bambu headless resource selection. Orca's full vendor
 # catalog remains available to its CLI; the current editor offers BBL printers.
@@ -58,8 +61,6 @@ shutil.copy2(source / 'LICENSE.txt', metadata / 'LICENSE-OrcaSlicer.txt')
 shutil.copy2(ROOT / 'build/orca/headers/NOTICE-wxInspector.md', metadata / 'NOTICE-wxInspector.md')
 shutil.copy2(ROOT / 'build/orca/aarch64/deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/licence.txt', metadata / 'LICENSE-wxWidgets.txt')
 shutil.copy2(ROOT / 'engine/orca/source.json', metadata / 'source.json')
-(out / 'jniLibs/arm64-v8a').mkdir(parents=True)
-shutil.copy2(exe, out / 'jniLibs/arm64-v8a/libpandy_orca.so')
 (out / 'assets').mkdir()
 archive = out / 'assets/orca-resources.zip'
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:

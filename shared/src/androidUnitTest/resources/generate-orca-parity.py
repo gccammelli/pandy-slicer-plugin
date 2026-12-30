@@ -11,19 +11,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'engine/orca'))
-from reference import input_problems
+import checkout
+from reference import official_run
 
 PRESETS = ('filament1.json', 'process.json', 'machine.json')
 lock = json.loads((ROOT / 'engine/orca/source.json').read_text())
+checkout.verify()  # the fixture names the pinned commit
 resources = ROOT / 'third_party/orcaslicer/resources'
 cube = ROOT / 'build/orca/smoke/cube'
 inputs = cube / 'input'
-run = json.loads((cube / 'reference/validation.json').read_text())
-if not run['ok'] or run.get('orca_versions') != [lock['tag'].removeprefix('v')]:
-    raise SystemExit(f'The official Orca {lock["tag"]} did not accept the cube job; run smoke.py reference --case cube.')
-changed = input_problems(run['input_sha256'], inputs, (*PRESETS, 'case.json'))
-if changed:
-    raise SystemExit(f'{", ".join(changed)} changed since the official run; run smoke.py reference --case cube.')
+official_run(cube)
 case = json.loads((inputs / 'case.json').read_text())
 index = json.loads((resources / 'profiles/BBL.json').read_text())
 

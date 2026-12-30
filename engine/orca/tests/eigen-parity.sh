@@ -4,6 +4,8 @@
 # Run from /repo in a container that has the build image plus qemu-user-static (see ../README.md).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+engine/orca/docker/check.sh  # the compilers come with the image
+for arch in x86_64 aarch64; do python3 engine/orca/made_from.py check deps $arch; done  # and Eigen with the libraries
 OUT=build/orca/probe
 mkdir -p $OUT
 SRC=engine/orca/tests/eigen-parity.cpp

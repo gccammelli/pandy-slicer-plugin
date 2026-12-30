@@ -5,6 +5,8 @@ set -euo pipefail
 ARCH=${1:?x86_64 or aarch64}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 JOBS=${JOBS:-10}
+STUDIO_IMAGE=${STUDIO_IMAGE:-pandy-studio-build}
+"$ROOT/engine/docker/check.sh" "$STUDIO_IMAGE"
 # What the command-line slicer links. wxWidgets is built as the official build has it (static, GTK3): the CLI's
 # sources run some of its code at startup. No GLFW, GLEW, OpenCSG, FFmpeg or libharu (GUI only).
 TARGETS="dep_Boost dep_TBB dep_Cereal dep_NLopt dep_libnoise dep_OpenVDB dep_OpenCV dep_CGAL dep_Qhull dep_OCCT dep_Assimp dep_GMP dep_MPFR dep_PNG dep_ZLIB dep_EXPAT dep_FREETYPE dep_OpenSSL dep_CURL dep_wxWidgets dep_OpenMeshCraft"
@@ -16,7 +18,7 @@ TOOLCHAIN=""
 # OpenCV and wxWidgets compile the time of the build in: they get the release's own (see build-engine.sh).
 sudo -n docker run --rm -u "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL="$JOBS" -e GIT_CEILING_DIRECTORIES=/repo \
   -e SOURCE_DATE_EPOCH="$(git -C "$ROOT/third_party/bambustudio" log -1 --format=%ct)" \
-  -v "$ROOT:/repo" -w /repo pandy-studio-build bash -c "
+  -v "$ROOT:/repo" -w /repo "$STUDIO_IMAGE" bash -c "
     set -e
     [ $ARCH = aarch64 ] && export PKG_CONFIG=/repo/engine/tools/pkg-config-arm64
     if [ $ARCH = aarch64 ]; then bash engine/x86-conversions/build.sh; fi

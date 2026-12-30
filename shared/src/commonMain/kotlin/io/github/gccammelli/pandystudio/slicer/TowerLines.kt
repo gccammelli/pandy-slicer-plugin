@@ -29,9 +29,11 @@ object TowerLines {
     private const val SETTINGS = "Metadata/project_settings.config"
 
 
+    private fun settings(bytes: ByteArray?) = runCatching { Json.parseToJsonElement(bytes!!.decodeToString()).jsonObject }.getOrNull()
+
     /** Left, front, right and back of the plate the file was sliced for, null when its settings don't say. */
     private fun printableArea(settings: ByteArray?): List<Double>? = runCatching {
-        val points = (Json.parseToJsonElement(settings!!.decodeToString()).jsonObject["printable_area"] as JsonArray)
+        val points = (settings(settings)!!["printable_area"] as JsonArray)
             .map { point -> point.jsonPrimitive.content.split("x").map { it.toDouble() } }
         listOf(points.minOf { it[0] }, points.minOf { it[1] }, points.maxOf { it[0] }, points.maxOf { it[1] })
     }.getOrNull()
@@ -49,11 +51,14 @@ object TowerLines {
     /** As above, with the files [needs] names in [sliced] and [lines] handing over another's lines, null without that file. */
     fun check(sliced: Map<String, ByteArray>, lines: (String, (Sequence<String>) -> Boolean?) -> Boolean?) {
         val area = printableArea(sliced[SETTINGS])
+        // The tower is then printed below the layer it is printed with, and the nozzle goes down beside the print to do it.
+        val sunken = runCatching { settings(sliced[SETTINGS])!!["wipe_tower_no_sparse_layers"]!!.jsonPrimitive.content == "1" }.getOrDefault(false)
         for ((name, list) in sliced) {
             if (!PLATE.matches(name)) continue
             val tower = runCatching { Placement.listedTower(list) }.getOrElse {
                 throw IllegalStateException("Pandy couldn't check that no object prints where the prime tower does: the plate's list of objects can't be read. Slice again.", it)
             } ?: continue
+            check(!sunken) { "Pandy can't check for collisions with \"No sparse layers\" on the prime tower. Turn it off and slice again." }
             val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
             // The place is worked out before slicing; a tower that came out deeper than that must not be printed off the plate.
             check(area == null || tower[0] >= area[0] - 0.05 && tower[1] >= area[1] - 0.05 && tower[2] <= area[2] + 0.05 && tower[3] <= area[3] + 0.05) {

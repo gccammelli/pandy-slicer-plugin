@@ -77,6 +77,9 @@ class TowerLinesTest {
             assertTrue(refusal(files(start) + ("Metadata/plate_1.json" to broken.encodeToByteArray())).startsWith("Pandy couldn't check"), broken)
         fun area(back: Int) = "Metadata/project_settings.config" to """{"printable_area":["0x0","256x0","256x$back","0x$back"]}""".encodeToByteArray()
         TowerLines.check(files(start + layer(wall(50, 60))) + area(256))
+        fun sparse(value: String) = "Metadata/project_settings.config" to """{"wipe_tower_no_sparse_layers":"$value"}""".encodeToByteArray()
+        TowerLines.check(files(start + layer(wall(50, 60))) + sparse("0"))
+        assertTrue(refusal(files(start + layer(wall(50, 60))) + sparse("1")).contains("No sparse layers"))
         assertTrue(refusal(files(start + layer(wall(50, 60))) + area(234)).startsWith("The prime tower reaches past the edge"))
         // A project's plates are compared one by one: one without a tower needs no tower lines, and each with one is checked.
         val bare = "Metadata/plate_2.json" to """{"bbox_objects":[]}""".encodeToByteArray()

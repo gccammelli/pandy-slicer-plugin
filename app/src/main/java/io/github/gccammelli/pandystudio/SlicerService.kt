@@ -111,6 +111,7 @@ class SlicerService : Service() {
             }
             val editor = b.getString("mode") == "editor"
             require(editor || b.getString("mode") == "server") { "Unsupported slice mode." }
+            if (editor) PhoneScope.checkEditor(original)
             val placed = if (editor) PlacedObjects.read(original) else null
             var refusal: (EngineRun) -> String? = { null }
             val request = if (editor) null else PhoneProtocol.parse(id, b.getString("request_json"), true, schema)

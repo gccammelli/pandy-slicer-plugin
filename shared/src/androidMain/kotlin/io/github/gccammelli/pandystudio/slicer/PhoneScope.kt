@@ -9,8 +9,21 @@ import org.xml.sax.SAXException
 
 /** Rejects unsafe per-object or per-layer overrides before invoking the engine. */
 object PhoneScope {
-    fun check(model: ByteArray, settings: Map<String, String>) {
+    fun check(model: ByteArray, settings: Map<String, String>) = check(Zip.read(model), settings, onePlate = false)
+
+    /**
+     * For a plate from the editor, which is one plate without settings of its own for the whole project: the job brings
+     * the presets. Objects may carry settings, such as their filament, but no blocked one.
+     */
+    fun checkEditor(model: ByteArray) {
         val entries = Zip.read(model)
+        require(entries.keys.none { it.equals("Metadata/project_settings.config", ignoreCase = true) }) {
+            "This project has its own settings, which the editor's job would replace."
+        }
+        check(entries, emptyMap(), onePlate = true)
+    }
+
+    private fun check(entries: Map<String, ByteArray>, settings: Map<String, String>, onePlate: Boolean = false) {
         val names = entries.keys.associateBy { it.lowercase() }
         require("metadata/slic3r_pe_model.config" !in names) { "This project has unsupported third-party object settings." }
         fun document(name: String): org.w3c.dom.Document? {
@@ -28,6 +41,7 @@ object PhoneScope {
             catch (_: Exception) { throw IllegalArgumentException("The project's object settings could not be checked.") }
         }
         document("metadata/model_settings.config")?.let { doc ->
+            require(!onePlate || doc.getElementsByTagName("plate").length <= 1) { "This project has more than one plate." }
             val nodes = doc.getElementsByTagName("*")
             for (i in 0 until nodes.length) {
                 val item = nodes.item(i) as? Element ?: continue

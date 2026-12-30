@@ -27,7 +27,7 @@ data class PlacedObjects(val count: Int, val height: Double?, val ownLayers: Boo
             var layers = false
             while (true) {
                 val entry = try { zip.nextEntry } catch (e: Exception) { if (count == null) throw e; readable = false; null } ?: break
-                if (entry.name in LAYERS) layers = true
+                if (LAYERS.any { it.equals(entry.name, ignoreCase = true) }) layers = true
                 if (!entry.name.endsWith(".model")) continue
                 val items = ItemCounter(zip)
                 if (readable) readable = runCatching { heights.read(entry.name, items) }.isSuccess

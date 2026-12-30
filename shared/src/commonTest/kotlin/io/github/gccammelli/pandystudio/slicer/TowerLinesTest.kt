@@ -52,5 +52,11 @@ class TowerLinesTest {
             refusal(files(start + layer(wall(22, 28)))))
         TowerLines.check(files(start + layer(wall(50, 60))))
         TowerLines.check(mapOf("Metadata/plate_1.json" to """{"bbox_objects":[]}""".encodeToByteArray()))
+        // A project's plates are compared one by one: one without a tower needs no tower lines, and each with one is checked.
+        val bare = "Metadata/plate_2.json" to """{"bbox_objects":[]}""".encodeToByteArray()
+        TowerLines.check(files(start + layer(wall(50, 60))) + mapOf(bare, "Metadata/plate_2.gcode" to start.encodeToByteArray()))
+        val second = "Metadata/plate_2.json" to json.second
+        assertTrue(refusal(files(start + layer(wall(50, 60))) + mapOf(second, "Metadata/plate_2.gcode" to (start + layer(wall(22, 28))).encodeToByteArray()))
+            .startsWith("An object prints"))
     }
 }

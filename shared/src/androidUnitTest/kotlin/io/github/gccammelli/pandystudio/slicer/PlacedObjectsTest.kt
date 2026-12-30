@@ -23,7 +23,7 @@ class PlacedObjectsTest {
         assertEquals(false, PlacedObjects.read(plate("a")).ownLayers)
         val model = "3D/3dmodel.model" to "<build><item /></build>".encodeToByteArray()
         assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "Metadata/layer_heights_profile.txt" to "object_id=1|0;0.2".encodeToByteArray()))).ownLayers)
-        assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "Metadata/layer_config_ranges.xml" to "<objects/>".encodeToByteArray()))).ownLayers)
+        assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "metadata/Layer_Config_Ranges.XML" to "<objects/>".encodeToByteArray()))).ownLayers)
     }
 
     @Test fun countsTagsAcrossReadBufferEdges() {

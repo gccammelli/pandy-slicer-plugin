@@ -21,20 +21,23 @@ object TowerLines {
     /** The squares reach from [LOW] mm for [SIDE] of them both ways: past every printer's plate. */
     private const val LOW = -50.0
     private const val SIDE = 1250
-    private val GCODE = Regex("Metadata/plate_\\d+\\.gcode")
+    private val PLATE = Regex("Metadata/plate_\\d+\\.json")
 
-    /** Fails when an object prints into the tower, or the [sliced] 3MF's files can't tell, for want of memory too. */
+    /**
+     * Fails when an object prints into the tower of a plate, or the [sliced] 3MF's files can't tell, for want of memory too.
+     * Each plate that lists a tower is compared by itself: a project can have plates with and without one.
+     */
     fun check(sliced: Map<String, ByteArray>) {
-        val tower = Placement.towerBox(sliced) ?: return
-        val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
-        val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
-        val shared = try {
-            val plates = sliced.filterKeys { GCODE.matches(it) }.values
-            check(plates.isNotEmpty()) { unchecked }
-            plates.map { bytes -> bytes.inputStream().bufferedReader().useLines { collides(it) } }
-        } catch (e: OutOfMemoryError) { throw IllegalStateException(unchecked, e) }
-        check(shared.none { it == null }) { unchecked }
-        check(shared.none { it == true }) { "An object prints where the prime tower does: $where. Move it away from there and slice again." }
+        for ((name, list) in sliced) {
+            if (!PLATE.matches(name)) continue
+            val tower = Placement.towerBox(mapOf(name to list)) ?: continue
+            val where = "X ${tower[0].roundToInt()} to ${tower[2].roundToInt()} mm, Y ${tower[1].roundToInt()} to ${tower[3].roundToInt()} mm"
+            val unchecked = "Pandy couldn't check that no object prints where the prime tower does: $where. Move the objects further from there and slice again."
+            val shared = try { sliced[name.removeSuffix("json") + "gcode"]?.inputStream()?.bufferedReader()?.useLines { collides(it) } }
+            catch (e: OutOfMemoryError) { throw IllegalStateException(unchecked, e) }
+            check(shared != null) { unchecked }
+            check(!shared) { "An object prints where the prime tower does: $where. Move it away from there and slice again." }
+        }
     }
 
     /** Whether something prints into the tower, or null when the G-code has no tower lines to compare with. */

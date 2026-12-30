@@ -153,8 +153,9 @@ into it, and its file isn't changed. `fixed_random.c` is a library that answers 
 the PC engine. `trace_random.c` runs the phone's engine, emulated or on a phone, and answers the one `getrandom()` call for 4
 bytes that `std::random_device` makes there, before the kernel would. None of this is in the app.
 
-**A prime tower varies too, on some printers.** None of the cases prints one yet: in "two filaments" both objects use the
-first. Tried on 02.09.02.65 with a cube and a cylinder of one filament each and that detection off, 6 official and 6
+**A prime tower varies too, on some printers.** The cases that give each object its own filament print one ("two
+filaments" doesn't: both of its objects use the first). Tried on 02.09.02.65 with a cube and a cylinder of one filament
+each and that detection off, 6 official and 6
 engine runs per printer: on the H2D all were byte-identical, but on the X2D the official build gave 4 outputs and on the
 H3C 5. The engine gave some of the same ones. On the X2D only lines of the tower differ: where the nozzle enters it, and
 the travel after that. On the H3C a few lines of the bridge and the top surface follow. Such a plate can't go into

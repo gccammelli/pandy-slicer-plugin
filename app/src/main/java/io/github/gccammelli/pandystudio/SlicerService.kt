@@ -133,12 +133,13 @@ class SlicerService : Service() {
                 val sliced = run.output ?: error("No sliced file was produced.")
                 require(sliced.length() in 1..PhoneProtocol.MAX_MODEL.toLong()) { "Sliced file is too large." }
                 val bytes = sliced.readBytes()
+                val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
+                // A project sliced as it is (server mode) can hold an object in the tower as well as a plate from the editor.
+                TowerLines.check(entries)
                 val result = if (request != null) PhoneResults.create(request, original, bytes, run.warnings) else {
-                    val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }
                     Placement.check(placed!!.count, entries)
-                    TowerLines.check(entries)
                     PhoneResult(bytes, org.json.JSONObject().put("version", 1).apply { run.warnings?.let { put("warnings", org.json.JSONArray(it)) } }.toString())
                 }
                 ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(result.file) }

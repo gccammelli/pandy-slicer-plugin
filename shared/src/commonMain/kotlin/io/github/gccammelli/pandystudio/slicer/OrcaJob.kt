@@ -17,7 +17,7 @@ object OrcaJob {
         return files.mapValues { (name, bytes) ->
             if (!name.endsWith(".json")) bytes else {
                 val preset = preset(bytes) + ("version" to JsonPrimitive(EngineKind.ORCA.version))
-                JsonObject(if (name == "machine.json") preset + timelapseHeight(preset, process) else preset).toString().encodeToByteArray()
+                JsonObject(if (name == "machine.json") preset + timelapseHeight(preset, process) + noScan(preset, process) else preset).toString().encodeToByteArray()
             }
         }
     }
@@ -40,6 +40,16 @@ object OrcaJob {
         return mapOf(TIMELAPSE to JsonPrimitive(gcode.trimEnd() + "\nG1 Z{layer_z + 0.4} F1200 ; also where the time-lapse is skipped\n"))
     }
 
+    /**
+     * The X1's first-layer scan switched off where the job asks for it, as Pandy does for objects printed one after another:
+     * the scan would run between them. Orca takes this setting only from the printer and ignores it in a process.
+     */
+    private fun noScan(machine: Map<String, JsonElement>, process: JsonObject): Map<String, JsonElement> {
+        fun scan(preset: Map<String, JsonElement>) = (preset[SCAN] as? JsonPrimitive)?.contentOrNull
+        return if (scan(machine) == "1" && scan(process) == "0") mapOf(SCAN to JsonPrimitive("0")) else emptyMap()
+    }
+
+    private const val SCAN = "scan_first_layer"
     private const val TIMELAPSE = "time_lapse_gcode"
     /** The move that ends at exactly the layer's height; other printers' G-code ends above it, and Orca then names the height itself. */
     private val LAYER_MOVE = Regex("""(?m)^\s*G[0-3] .*\bZ\{layer_z\}""")

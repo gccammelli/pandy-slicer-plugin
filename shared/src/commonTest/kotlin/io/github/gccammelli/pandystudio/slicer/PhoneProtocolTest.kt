@@ -35,4 +35,14 @@ class PhoneProtocolTest {
         reject("x", request.replace("\"wall_loops\":\"3\"", "\"layer_height\":\"0.1234\""))
         assertFailsWith<IllegalArgumentException> { PhoneProtocol.parse("x", request, false, schema) }
     }
+
+    @Test fun takesTheLoadedSpoolsAndSaysSo() {
+        assertEquals("true", Json.parseToJsonElement(PhoneProtocol.capabilities(schema)).jsonObject.getValue("filaments").jsonPrimitive.content)
+        fun spools(json: String) = PhoneProtocol.parse("x", request.dropLast(1) + ""","filaments":$json}""", true, schema).filaments
+        assertEquals(listOf(null, Spool("PETG", "GFG99", "#FFAA00")), spools("""[null,{"type":"PETG","id":"GFG99","color":"#ffaa00"}]"""))
+        assertEquals(listOf<Spool?>(Spool("PLA-S", "", null)), spools("""[{"type":"PLA-S"}]"""))
+        assertEquals(emptyList(), spools("[null]")); assertEquals(emptyList(), PhoneProtocol.parse("x", request, true, schema).filaments)
+        for (bad in listOf("{}", "[]", "[1]", "null", """[{"id":"GFG99"}]""", """[{"type":" "}]""", """[{"type":"../x"}]""", """[{"type":1}]""", """[{"type":"PETG","color":"red"}]""",
+            """[{"type":"PETG","id":"a/b"}]""", """[{"type":"PETG","temp":"1"}]""", List(33) { "null" }.toString())) assertFailsWith<IllegalArgumentException>(bad) { spools(bad) }
+    }
 }

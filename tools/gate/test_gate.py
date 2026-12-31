@@ -34,8 +34,10 @@ def phone(engine):
 
 def parity(engine):
     return {"kind": "parity", "made_by": "mc", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
-            "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm_default_runs": 10, "arm_default": {"varying": "same"}, "arm_runs": 5, "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
-            "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
+            "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm_runs": 5, "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
+            "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])},
+            # Only Bambu Studio has a case that doesn't repeat: Orca's records carry neither field.
+            **({"arm_default_runs": 10, "arm_default": {"varying": "same"}} if engine == "bambu" else {})}
 
 
 def review(model, passed=True, commit=HEAD, said="1", judged=()):

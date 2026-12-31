@@ -131,8 +131,8 @@ and 20 official runs of each smoke case:
 * **An X2D that prints two filaments is compared less strictly.** With the detection off the official build's own output
   varies there from run to run: 8 different outputs in 20 runs, 10 with the x86-64 engine, the two most common the same on
   both. We don't know the cause. That plate is therefore only in `smoke`, where one match with any official output is
-  enough, and never has to match five times out of five. The merge gate slices `smoke` with the x86-64 engine only, so the
-  arm64 build that ships isn't compared on this plate. With default settings 6 of 10 engine runs matched one of 20 official
+  enough, and never has to match five times out of five. The merge gate compares the arm64 build that ships on it the
+  same way, with the default settings and emulated. With default settings 6 of 10 engine runs matched one of 20 official
   ones; two of the three other outputs also differed in 24 extrusion or retraction lines and 0.09 mm of filament, as
   official outputs do among themselves.
 * The arm64 engine on a phone (OnePlus 3) gives the same picture: identical with that detection off, and with it on, every

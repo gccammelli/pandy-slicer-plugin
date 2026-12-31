@@ -80,7 +80,7 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 | Suite | Cases | What |
 |---|---|---|
 | `smoke` | 37 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two and four coloured filaments, a filament with settings of its own, H2D and X2D two nozzles (chosen by the engine and by the user) |
-| `smoke-stable` | 36 | the `smoke` cases, except the X2D that prints two filaments (see Determinism), with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
+| `smoke-stable` | 36 | the `smoke` cases, except the X2D that prints two filaments (see Determinism), with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both. The merge gate compares the phone build on the case left out with the default settings |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
 | `sweep` | 1001 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |

@@ -23,7 +23,9 @@ Bambu Studio's own output varies between runs, because its floating-shell detect
 With that setting off it repeats itself, so there (`smoke-stable`) its engine must give the official G-code byte for byte
 in five of five runs, without exceptions. The build for phones must do so too: its arithmetic can round differently, so a
 match on a PC says nothing about it. It is emulated on the PC, and the app must contain exactly that file, without its
-debug symbols. With the default settings the engine slices the suite ten times, each compared with twenty official
+debug symbols. A case the official build doesn't repeat even with the setting off (`cases.varying()`) can't be held
+to the same bytes, so the build for phones slices it with the default settings, as the build for PCs does below, and must
+match one of the official outputs. With the default settings the engine slices the suite ten times, each compared with twenty official
 outputs, and every case must match at least once. A case that never did gets one larger round (forty against eighty).
 Before the first run the official build and both engines slice one plate each; if one of them can't, nothing is compared or recorded.
 From then on every run is kept and counted, so repeating the command can't fish for a match. A case that never matches may only differ

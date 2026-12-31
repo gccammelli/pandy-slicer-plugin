@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -427,8 +428,10 @@ class ParityTest(unittest.TestCase):
             self.assertEqual("failed", comparing.row_result(bad))
 
     def comparisons(self, outcomes, inputs="i", unsafe=(), arm="pass", made_by="m"):
-        """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run."""
+        """Runs bambu_parity with run.py replaced: [outcomes] gives each case's result for the n-th run. What the phone build
+        sliced with the default settings is in [phone_calls]."""
         calls = []
+        self.phone_calls = []
 
         def fake(*command, cwd=None):
             if "run.py" not in command:
@@ -441,10 +444,14 @@ class ParityTest(unittest.TestCase):
             rows = [{**self.row(arm if on_arm else "pass" if suite == comparing.STABLE or outcomes[c](len(calls)) else "FAIL"), "id": c} for c in wanted]
             (out / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
             (out / "run.json").write_text('{"reference": {"image_id": "x"}}')
-            if suite != comparing.STABLE:
+            if suite != comparing.STABLE and not on_arm:
                 calls.append(suite)
+            elif on_arm and suite != comparing.STABLE:
+                self.phone_calls.append(suite)
 
-        with mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
+        official = types.SimpleNamespace(cases=types.SimpleNamespace(varying=lambda: [{"id": "v"}]))
+        with mock.patch.dict(sys.modules, {"pandy_equiv": official}), \
+                mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", run=fake, unsafe=lambda out, row, image: row["id"] in unsafe):
             return (*comparing.bambu_parity(inputs, "b", made_by), calls)
 
     def setUp(self):
@@ -460,6 +467,16 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(5, extra["arm_runs"])
         self.assertEqual({"a": "same", "b": "differs"}, comparing.every_time([{"cases": {"a": "same", "b": "same"}}, {"cases": {"a": "same", "b": "differs"}}]))
         self.assertEqual(({"a": "same", "b": "same"}, 10, 10), (cases, extra["runs"], len(calls)))
+
+    def test_the_phone_build_is_compared_on_what_the_official_build_does_not_repeat(self):
+        fine = {"a": lambda n: True}
+        extra = self.comparisons(fine)[1]
+        self.assertEqual((10, {"v": "same"}, ["case:v"] * 10), (extra["arm_default_runs"], extra["arm_default"], self.phone_calls))
+        self.assertNotIn("v", extra["counts"], "the phone build's matches don't count for the PC build's")
+        extra = self.comparisons(fine, "other inputs", arm="FAIL")[1]
+        self.assertEqual(("differs", 50), (extra["arm_default"]["v"], len(self.phone_calls)), "one larger round, and no more")
+        self.comparisons(fine, "other inputs", arm="FAIL")
+        self.assertEqual([], self.phone_calls, "the same engine can't be tried again")
 
     def test_a_case_that_never_matched_gets_one_larger_round_and_no_more(self):
         never = {"a": lambda n: True, "b": lambda n: False}
@@ -493,7 +510,8 @@ class ParityTest(unittest.TestCase):
 
         before = os.umask(0o077)
         try:
-            with mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", upstream=mock.Mock(), settings_are_the_sources=mock.Mock(), build=mock.Mock(), must=mock.Mock(), shipped=lambda _: "s", slices_as=slices_as,
+            official = types.SimpleNamespace(cases=types.SimpleNamespace(varying=lambda: [{"id": "v"}]))
+            with mock.patch.dict(sys.modules, {"pandy_equiv": official}), mock.patch.multiple(comparing, ROOT=self.root, STATE=self.root / "state", upstream=mock.Mock(), settings_are_the_sources=mock.Mock(), build=mock.Mock(), must=mock.Mock(), shipped=lambda _: "s", slices_as=slices_as,
                                      run=mock.Mock(side_effect=AssertionError("compared"))), mock.patch.multiple(gate, engine_digest=lambda *_: "i", engine_versions=lambda _: {"bambu": "1.2"}), mock.patch.dict(os.environ):
                 comparing.results("bambu", "c", "m")
         finally:

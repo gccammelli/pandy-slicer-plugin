@@ -154,7 +154,7 @@ object ServerPort {
     private fun filamentFile(preset: Preset, name: String, color: String?): ByteArray {
         val values = linkedMapOf<String, JsonElement>()
         preset.values.forEach { (key, setting) -> if (key !in BLOCKED_OPTIONS) values[key] = setting.json }
-        values["name"] = JsonPrimitive(name); values["from"] = JsonPrimitive("User"); values["type"] = JsonPrimitive("filament"); values["setting_id"] = JsonPrimitive("")
+        values["name"] = JsonPrimitive(name); values["filament_settings_id"] = JsonArray(listOf(JsonPrimitive(name))); values["from"] = JsonPrimitive("User"); values["type"] = JsonPrimitive("filament"); values["setting_id"] = JsonPrimitive("")
         color?.let { values["filament_colour"] = JsonArray(listOf(JsonPrimitive(it.uppercase()))) }
         return encoded(JsonObject(values))
     }
@@ -268,9 +268,10 @@ object ServerPort {
             args += listOf("--load-filaments", names.joinToString(";"))
             // Bambu Studio keeps the project's purge volumes unless it is told the colours. They are the designer's for those
             // very filaments: another colour, or a spool that isn't surely the same filament, needs new ones.
-            val before = cfg.strings("filament_colour")
-            if (count > 1 && before.size == count && before.all { it.isNotEmpty() }) {
-                val after = before.mapIndexed { i, old -> request.filaments[i]?.color ?: old }
+            // A colour the project leaves empty may come from the chosen spool: the engine needs one for every filament.
+            val before = cfg.strings("filament_colour").let { colours -> List(count) { colours.getOrNull(it).orEmpty() } }
+            val after = before.mapIndexed { i, old -> request.filaments[i]?.color ?: old }
+            if (count > 1 && after.all { it.isNotEmpty() }) {
                 val ids = cfg.strings("filament_ids"); val kinds = cfg.strings("filament_type")
                 val recoloured = after.indices.any { !after[it].take(7).equals(before[it].take(7), true) }
                 val replaced = request.filaments.withIndex().any { (i, spool) ->

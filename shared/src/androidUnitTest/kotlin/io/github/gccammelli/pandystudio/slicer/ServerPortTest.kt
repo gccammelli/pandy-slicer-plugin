@@ -168,6 +168,7 @@ class ServerPortTest {
         assertEquals("filament-1.json;", same.arguments[same.arguments.indexOf("--load-filaments") + 1])
         val written = obj(same.files.getValue("filament-1.json"))
         assertEquals("pandy filament 1", written.getValue("name").jsonPrimitive.content)
+        assertEquals("""["pandy filament 1"]""", written.getValue("filament_settings_id").toString())
         assertEquals("""["255"]""", written.getValue("nozzle_temperature").toString()); assertEquals("""["#FF0000"]""", written.getValue("filament_colour").toString())
         assertEquals(mapOf(0 to "Bambu PETG HF @Demo"), same.presets)
         val converted = ServerPort.prepare(request().copy(filaments = listOf(petg, null)), project("Old Printer"), spoolSource, "/engine/resources")
@@ -197,6 +198,12 @@ class ServerPortTest {
         fun told(spool: Spool) = ServerPort.prepare(request().copy(filaments = listOf(spool, null)), coloured, spoolSource, "/engine/resources")
             .arguments.filter { it.startsWith("--filament-colour") }
         assertEquals(listOf("--filament-colour=#000000;#0000FF"), told(same.copy(color = "#000000")))
+        // A colour the project leaves empty: the chosen spool fills it, and nothing is said while one is still missing.
+        fun unfilled(colours: String, spool: Spool) = ServerPort.prepare(request().copy(filaments = listOf(spool, null)), Zip.write(Zip.read(coloured).mapValues { (k, v) ->
+            if (k.endsWith("project_settings.config")) v.decodeToString().replace("\"#FFFFFF\",\"#0000FF\"", colours).encodeToByteArray() else v }.toList(), true), spoolSource, "/engine/resources")
+            .arguments.filter { it.startsWith("--filament-colour") }
+        assertEquals(listOf("--filament-colour=#FFFFFF;#0000FF"), unfilled("\"\",\"#0000FF\"", same))
+        assertEquals(emptyList(), unfilled("\"#FFFFFF\",\"\"", same.copy(color = "#000000")))
         // The designer's volumes stay for the very same filament in the same colour, or without a colour of its own.
         assertEquals(emptyList(), told(same)); assertEquals(emptyList(), told(same.copy(color = null)))
         // Another filament ID, or none: the same colour needs new volumes, too.

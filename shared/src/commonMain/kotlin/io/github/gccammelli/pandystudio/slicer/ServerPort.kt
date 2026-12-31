@@ -252,12 +252,12 @@ object ServerPort {
             val at = args.indexOf("--load-filaments")
             // An empty name keeps the project's own filament.
             val names = if (at < 0) MutableList(count) { "" } else args[at + 1].split(';').toMutableList().also { args.removeAt(at + 1); args.removeAt(at) }
-            val offered = library.filaments(request.printer)
             request.filaments.forEachIndexed { i, spool ->
                 if (spool == null) {
                     // A converted filament is loaded from Bambu's file, which only names its parent. The engine wouldn't see its
                     // filament ID there, which the purge volumes go by, so it gets written out in full.
-                    val kept = offered.firstOrNull { it.name == names.getOrNull(i)?.substringAfterLast('/')?.removeSuffix(".json") }
+                    // By its name among all presets: Bambu doesn't list every converted one for the target printer ("@BBL X1C" on a P1S).
+                    val kept = names[i].substringAfterLast('/').removeSuffix(".json").takeIf { it.isNotEmpty() }?.let(library::preset)
                     if (kept != null) { names[i] = "filament-${i + 1}.json"; files[names[i]] = filamentFile(kept, "pandy kept filament ${i + 1}", null) }
                     return@forEachIndexed
                 }

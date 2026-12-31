@@ -146,7 +146,7 @@ class ServerPortTest {
         "profiles/BBL/filament/Generic PETG.json" to """{"name":"Generic PETG","inherits":"root","instantiation":"true","filament_id":"GFG99","compatible_printers":["Demo Printer"]}""",
         "profiles/BBL/filament/Bambu PETG HF @Demo.json" to """{"name":"Bambu PETG HF @Demo","inherits":"root","instantiation":"true","filament_id":"GFG02","compatible_printers":["Demo Printer"]}""",
         "profiles/BBL/filament/Bambu Support For PLA @Demo.json" to """{"name":"Bambu Support For PLA @Demo","filament_type":["PLA"],"instantiation":"true","filament_id":"GFS02","compatible_printers":["Demo Printer"]}""",
-        "profiles/BBL/filament/Generic PETG @Demo.json" to """{"name":"Generic PETG @Demo","inherits":"Generic PETG","instantiation":"true","compatible_printers":["Demo Printer"]}""",
+        "profiles/BBL/filament/Generic PETG @Demo.json" to """{"name":"Generic PETG @Demo","inherits":"Generic PETG","instantiation":"true","compatible_printers":["Other Printer"]}""",
         "profiles/BBL/filament/Generic ABS.json" to """{"name":"Generic ABS","filament_type":["ABS"],"instantiation":"true","filament_id":"GFB99","compatible_printers":["Other Printer"]}""")
     private val spoolSource = ProfileSource { spools[it] }
     private fun project(printer: String) = zip("3D/3dmodel.model" to "<model/>", "Metadata/project_settings.config" to

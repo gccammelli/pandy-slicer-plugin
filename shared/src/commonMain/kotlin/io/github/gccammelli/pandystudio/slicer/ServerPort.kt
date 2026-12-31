@@ -252,8 +252,15 @@ object ServerPort {
             val at = args.indexOf("--load-filaments")
             // An empty name keeps the project's own filament.
             val names = if (at < 0) MutableList(count) { "" } else args[at + 1].split(';').toMutableList().also { args.removeAt(at + 1); args.removeAt(at) }
+            val offered = library.filaments(request.printer)
             request.filaments.forEachIndexed { i, spool ->
-                if (spool == null) return@forEachIndexed
+                if (spool == null) {
+                    // A converted filament is loaded from Bambu's file, which only names its parent. The engine wouldn't see its
+                    // filament ID there, which the purge volumes go by, so it gets written out in full.
+                    val kept = offered.firstOrNull { it.name == names.getOrNull(i)?.substringAfterLast('/')?.removeSuffix(".json") }
+                    if (kept != null) { names[i] = "filament-${i + 1}.json"; files[names[i]] = filamentFile(kept, "pandy kept filament ${i + 1}", null) }
+                    return@forEachIndexed
+                }
                 val preset = spoolPreset(library, request.printer, spool)
                 names[i] = "filament-${i + 1}.json"; presets[i] = preset.name
                 files[names[i]] = filamentFile(preset, "pandy filament ${i + 1}", spool.color)
@@ -271,9 +278,10 @@ object ServerPort {
                 }
                 if (recoloured || replaced) args += "--filament-colour=${after.joinToString(";")}"
             }
-            // Bambu Studio's command line switches the prime tower off when it loads filaments, unless it is told.
-            cfg.string("enable_prime_tower").takeIf { count > 1 && it in setOf("0", "1") && "enable_prime_tower" !in request.settings }?.let { args += "--enable-prime-tower=$it" }
         }
+        // Bambu Studio's command line switches the prime tower off when it loads filaments, converted or replaced, unless it is told.
+        if ("--load-filaments" in args && cfg.strings("filament_settings_id").size > 1 && "enable_prime_tower" !in request.settings)
+            cfg.string("enable_prime_tower").takeIf { it in setOf("0", "1") }?.let { args += "--enable-prime-tower=$it" }
         request.settings.forEach { (key, value) -> args += "--${key.replace('_', '-')}=$value${if (key == "sparse_infill_density") "%" else ""}" }
         if (bare) args += listOf("--arrange", "1")
         args += listOf("--slice", request.plate.toString(), "--export-3mf", "sliced.gcode.3mf", "--uptodate", "model.3mf")

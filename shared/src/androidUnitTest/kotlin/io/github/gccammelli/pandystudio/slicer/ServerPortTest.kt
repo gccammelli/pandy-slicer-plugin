@@ -182,6 +182,10 @@ class ServerPortTest {
         // A converted project keeps its tower without a named spool, too.
         val plain = Zip.write(Zip.read(towers).mapValues { (k, v) -> if (k.endsWith("project_settings.config")) v.decodeToString().replace("Demo Printer", "Old Printer").encodeToByteArray() else v }.toList(), true)
         assertTrue("--enable-prime-tower=1" in ServerPort.prepare(request(), plain, spoolSource, "/engine/resources").arguments)
+        // One filament has a tower too, for a smooth time-lapse: converted, and with another spool.
+        fun one(p: ByteArray) = Zip.write(Zip.read(p).mapValues { (k, v) -> if (k.endsWith("project_settings.config")) v.decodeToString().replace("\"Bambu PLA Basic @Demo\",", "").encodeToByteArray() else v }.toList(), true)
+        assertTrue("--enable-prime-tower=1" in ServerPort.prepare(request(), one(plain), spoolSource, "/engine/resources").arguments)
+        assertTrue("--enable-prime-tower=1" in ServerPort.prepare(request().copy(filaments = listOf(petg)), one(towers), spoolSource, "/engine/resources").arguments)
         assertFailsWith<IllegalArgumentException> { ServerPort.prepare(request().copy(filaments = listOf(petg)), project("Demo Printer"), spoolSource, "/engine/resources") }
         assertFailsWith<IllegalArgumentException> { ServerPort.prepare(request().copy(filaments = listOf(petg)), zip("3D/3dmodel.model" to "<model/>"), spoolSource, "/engine/resources") }
     }

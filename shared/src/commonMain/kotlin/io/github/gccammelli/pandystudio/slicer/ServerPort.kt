@@ -280,7 +280,7 @@ object ServerPort {
             }
         }
         // Bambu Studio's command line switches the prime tower off when it loads filaments, converted or replaced, unless it is told.
-        if ("--load-filaments" in args && cfg.strings("filament_settings_id").size > 1 && "enable_prime_tower" !in request.settings)
+        if ("--load-filaments" in args && "enable_prime_tower" !in request.settings)
             cfg.string("enable_prime_tower").takeIf { it in setOf("0", "1") }?.let { args += "--enable-prime-tower=$it" }
         request.settings.forEach { (key, value) -> args += "--${key.replace('_', '-')}=$value${if (key == "sparse_infill_density") "%" else ""}" }
         if (bare) args += listOf("--arrange", "1")

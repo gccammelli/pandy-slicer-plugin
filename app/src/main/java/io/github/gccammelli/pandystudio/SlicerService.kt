@@ -115,6 +115,7 @@ class SlicerService : Service() {
             val placed = if (editor) PlacedObjects.read(original) else null
             var refusal: (EngineRun) -> String? = { null }
             val request = if (editor) null else PhoneProtocol.parse(id, b.getString("request_json"), true, schema)
+            var presets = emptyMap<Int, String>()
             val run = withTimeout(15 * 60 * 1000L) {
                 if (editor) {
                     val job = PluginJob.parse(b.getString("request_json"), original, schema).copy(plateHeight = placed!!.height, ownLayers = placed.ownLayers)
@@ -126,6 +127,7 @@ class SlicerService : Service() {
                 } else {
                     PhoneScope.check(original, request!!.settings)
                     val prepared = ServerPort.prepare(request, original, profiles, File(home, "resources").path)
+                    presets = prepared.presets
                     engine.sliceServer(ServerPort.resolveProcess(prepared, profiles)) { line -> reply(target, PROGRESS, id, line.take(1024)) }
                 }
             }
@@ -137,7 +139,7 @@ class SlicerService : Service() {
                 // Checked before the file is read into memory.
                 TowerLines.checkFile(sliced)
                 val bytes = sliced.readBytes()
-                val result = if (request != null) PhoneResults.create(request, original, bytes, run.warnings) else {
+                val result = if (request != null) PhoneResults.create(request, original, bytes, run.warnings, presets) else {
                     val entries = io.github.gccammelli.pandystudio.io.Zip.read(bytes)
                     val gcodes = entries.filterKeys { Regex("Metadata/plate_\\d+\\.gcode").matches(it) }
                     require(gcodes.isNotEmpty() && gcodes.values.all { Safety.problems(it.decodeToString()).isEmpty() }) { "The sliced file failed its printer safety check." }

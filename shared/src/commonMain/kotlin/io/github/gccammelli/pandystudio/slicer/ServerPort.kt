@@ -4,7 +4,9 @@ import io.github.gccammelli.pandystudio.io.Zip
 import kotlinx.serialization.json.*
 
 /** Inputs for a server-style CLI run. Generated presets live in the job directory, never the shared resources. */
-data class ServerJob(val files: Map<String, ByteArray>, val arguments: List<String>, val source: ByteArray)
+data class ServerJob(val files: Map<String, ByteArray>, val arguments: List<String>, val source: ByteArray,
+                     /** The preset each replaced project filament is sliced with, by its place in the project. */
+                     val presets: Map<Int, String> = emptyMap())
 
 /** Prepares the original 3MF using the container slicer's printer, plate and process selection rules. */
 object ServerPort {
@@ -132,6 +134,31 @@ object ServerPort {
         }
     }
 
+    private fun alike(a: String?, b: String) = a.orEmpty().trim().uppercase().removeSuffix("-S") == b.trim().uppercase().removeSuffix("-S") // "PLA-S" is a support filament
+
+    /**
+     * The preset for a loaded spool on [printer]: the very filament the printer names unless it is one of another
+     * material, else the generic one of its material,
+     * else Bambu's. Fails when there is none: another material's temperatures must never stand in for it.
+     */
+    fun spoolPreset(library: PresetLibrary, printer: String, spool: Spool): Preset {
+        val offered = library.filaments(printer).sortedBy { it.name }
+        if (spool.id.isNotEmpty()) offered.firstOrNull { it.string("filament_id") == spool.id && alike(it.string("filament_type"), spool.type) }?.let { return it }
+        val same = offered.filter { it.string("filament_type").equals(spool.type, true) && !it.name.contains("support", true) }
+        return listOf("Generic ${spool.type}", "Bambu ${spool.type} Basic", "Bambu ${spool.type}")
+            .firstNotNullOfOrNull { start -> same.firstOrNull { it.name.substringBefore(" @").equals(start, true) } }
+            ?: same.firstOrNull { it.name.startsWith("Generic ") } ?: same.firstOrNull()
+            ?: throw IllegalArgumentException("Bambu Studio has no ${spool.type} settings for the $printer.")
+    }
+
+    private fun filamentFile(preset: Preset, name: String, color: String?): ByteArray {
+        val values = linkedMapOf<String, JsonElement>()
+        preset.values.forEach { (key, setting) -> if (key !in BLOCKED_OPTIONS) values[key] = setting.json }
+        values["name"] = JsonPrimitive(name); values["filament_settings_id"] = JsonArray(listOf(JsonPrimitive(name))); values["from"] = JsonPrimitive("User"); values["type"] = JsonPrimitive("filament"); values["setting_id"] = JsonPrimitive("")
+        color?.let { values["filament_colour"] = JsonArray(listOf(JsonPrimitive(it.uppercase()))) }
+        return encoded(JsonObject(values))
+    }
+
     fun prepare(request: PhoneRequest, original: ByteArray, profiles: ProfileSource, profileBase: String): ServerJob {
         require(original.isNotEmpty() && original.size <= PhoneProtocol.MAX_MODEL) { "Invalid model size." }
         val data = Zip.read(original).toMutableMap()
@@ -202,19 +229,63 @@ object ServerPort {
             if (filaments.isEmpty()) {
                 val kind = request.filamentType.orEmpty().replace(Regex("[^A-Za-z0-9+\\- ]"), "").trim()
                 val candidates = listOf("Bambu $kind Basic @$suffix", "Bambu $kind @$suffix", "Generic $kind @$suffix")
-                val name = candidates.firstOrNull { kind.isNotEmpty() && raw(profiles, "filament", it) != null } ?: "Bambu PLA Basic @$suffix"
-                val filament = flatten(profiles, "filament", name).toMutableMap()
-                require(filament.isNotEmpty()) { "The printer has no filament preset." }
-                filament["name"] = JsonPrimitive("pandy filament"); filament["from"] = JsonPrimitive("User"); filament["setting_id"] = JsonPrimitive("")
-                request.filamentColor?.let { filament["filament_colour"] = JsonArray(listOf(JsonPrimitive(it.uppercase()))) }
-                files["filament.json"] = encoded(JsonObject(filament)); args += listOf("--load-filaments", "filament.json")
+                val name = (if (kind.isEmpty()) listOf("Bambu PLA Basic @$suffix") else candidates).firstOrNull { raw(profiles, "filament", it) != null }
+                if (name == null) files["filament.json"] = filamentFile(spoolPreset(PresetLibrary(profiles), request.printer, Spool(kind.ifEmpty { "PLA" }, "", null)), "pandy filament", request.filamentColor)
+                else {
+                    val filament = flatten(profiles, "filament", name).toMutableMap()
+                    require(filament.isNotEmpty()) { "The printer has no filament preset." }
+                    filament["name"] = JsonPrimitive("pandy filament"); filament["from"] = JsonPrimitive("User"); filament["setting_id"] = JsonPrimitive("")
+                    request.filamentColor?.let { filament["filament_colour"] = JsonArray(listOf(JsonPrimitive(it.uppercase()))) }
+                    files["filament.json"] = encoded(JsonObject(filament))
+                }
+                args += listOf("--load-filaments", "filament.json")
             } else if (filaments.all { raw(profiles, "filament", it) != null }) {
                 args += listOf("--load-filaments", filaments.joinToString(";") { "$profileBase/profiles/BBL/filament/$it.json" })
             }
         }
+        val presets = linkedMapOf<Int, String>()
+        if (request.filaments.isNotEmpty()) {
+            require(!bare) { "A plain model has no filaments to replace." }
+            val count = cfg.strings("filament_settings_id").size
+            require(request.filaments.size == count) { "The project has $count filaments, but ${request.filaments.size} were chosen." }
+            val library = PresetLibrary(profiles)
+            val at = args.indexOf("--load-filaments")
+            // An empty name keeps the project's own filament.
+            val names = if (at < 0) MutableList(count) { "" } else args[at + 1].split(';').toMutableList().also { args.removeAt(at + 1); args.removeAt(at) }
+            request.filaments.forEachIndexed { i, spool ->
+                if (spool == null) {
+                    // A converted filament is loaded from Bambu's file, which only names its parent. The engine wouldn't see its
+                    // filament ID there, which the purge volumes go by, so it gets written out in full.
+                    // By its name among all presets: Bambu doesn't list every converted one for the target printer ("@BBL X1C" on a P1S).
+                    val kept = names[i].substringAfterLast('/').removeSuffix(".json").takeIf { it.isNotEmpty() }?.let(library::preset)
+                    if (kept != null) { names[i] = "filament-${i + 1}.json"; files[names[i]] = filamentFile(kept, "pandy kept filament ${i + 1}", null) }
+                    return@forEachIndexed
+                }
+                val preset = spoolPreset(library, request.printer, spool)
+                names[i] = "filament-${i + 1}.json"; presets[i] = preset.name
+                files[names[i]] = filamentFile(preset, "pandy filament ${i + 1}", spool.color)
+            }
+            args += listOf("--load-filaments", names.joinToString(";"))
+            // Bambu Studio keeps the project's purge volumes unless it is told the colours. They are the designer's for those
+            // very filaments: another colour, or a spool that isn't surely the same filament, needs new ones.
+            // A colour the project leaves empty may come from the chosen spool: the engine needs one for every filament.
+            val before = cfg.strings("filament_colour").let { colours -> List(count) { colours.getOrNull(it).orEmpty() } }
+            val after = before.mapIndexed { i, old -> request.filaments[i]?.color ?: old }
+            if (count > 1 && after.all { it.isNotEmpty() }) {
+                val ids = cfg.strings("filament_ids"); val kinds = cfg.strings("filament_type")
+                val recoloured = after.indices.any { !after[it].take(7).equals(before[it].take(7), true) }
+                val replaced = request.filaments.withIndex().any { (i, spool) ->
+                    spool != null && !(spool.id.isNotEmpty() && spool.id == ids.getOrNull(i) && spool.type.equals(kinds.getOrNull(i), true))
+                }
+                if (recoloured || replaced) args += "--filament-colour=${after.joinToString(";")}"
+            }
+        }
+        // Bambu Studio's command line switches the prime tower off when it loads filaments, converted or replaced, unless it is told.
+        if ("--load-filaments" in args && "enable_prime_tower" !in request.settings)
+            cfg.string("enable_prime_tower").takeIf { it in setOf("0", "1") }?.let { args += "--enable-prime-tower=$it" }
         request.settings.forEach { (key, value) -> args += "--${key.replace('_', '-')}=$value${if (key == "sparse_infill_density") "%" else ""}" }
         if (bare) args += listOf("--arrange", "1")
         args += listOf("--slice", request.plate.toString(), "--export-3mf", "sliced.gcode.3mf", "--uptodate", "model.3mf")
-        return ServerJob(files, args, src)
+        return ServerJob(files, args, src, presets)
     }
 }

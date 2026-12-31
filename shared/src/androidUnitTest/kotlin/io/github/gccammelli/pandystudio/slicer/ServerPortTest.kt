@@ -137,4 +137,65 @@ class ServerPortTest {
         assertFalse("layer_height" in completeOut)
         assertFalse("different_settings_to_system" in completeOut)
     }
+
+    private val spools = profiles + mapOf(
+        "profiles/BBL.json" to """{"name":"BBL","filament_list":[{"name":"root","sub_path":"filament/root.json"},{"name":"Generic PETG","sub_path":"filament/Generic PETG.json"},
+            {"name":"Bambu PETG HF @Demo","sub_path":"filament/Bambu PETG HF @Demo.json"},{"name":"Bambu Support For PLA @Demo","sub_path":"filament/Bambu Support For PLA @Demo.json"},
+            {"name":"Generic ABS","sub_path":"filament/Generic ABS.json"}]}""",
+        "profiles/BBL/filament/root.json" to """{"name":"root","filament_type":["PETG"],"nozzle_temperature":["255"]}""",
+        "profiles/BBL/filament/Generic PETG.json" to """{"name":"Generic PETG","inherits":"root","instantiation":"true","filament_id":"GFG99","compatible_printers":["Demo Printer"]}""",
+        "profiles/BBL/filament/Bambu PETG HF @Demo.json" to """{"name":"Bambu PETG HF @Demo","inherits":"root","instantiation":"true","filament_id":"GFG02","compatible_printers":["Demo Printer"]}""",
+        "profiles/BBL/filament/Bambu Support For PLA @Demo.json" to """{"name":"Bambu Support For PLA @Demo","filament_type":["PLA"],"instantiation":"true","filament_id":"GFS02","compatible_printers":["Demo Printer"]}""",
+        "profiles/BBL/filament/Generic ABS.json" to """{"name":"Generic ABS","filament_type":["ABS"],"instantiation":"true","filament_id":"GFB99","compatible_printers":["Other Printer"]}""")
+    private val spoolSource = ProfileSource { spools[it] }
+    private fun project(printer: String) = zip("3D/3dmodel.model" to "<model/>", "Metadata/project_settings.config" to
+        """{"printer_settings_id":"$printer","print_settings_id":"0.20mm Standard @Demo","filament_settings_id":["Bambu PLA Basic @Demo","Generic PETG @Demo"]}""")
+
+    @Test fun aSpoolGetsItsOwnPresetOrItsMaterialsAndNeverAnother() {
+        val library = PresetLibrary(spoolSource)
+        fun chosen(type: String, id: String = "") = ServerPort.spoolPreset(library, "Demo Printer", Spool(type, id, null)).name
+        assertEquals("Bambu PETG HF @Demo", chosen("PETG", "GFG02"))
+        assertEquals("Generic PETG", chosen("petg", "P1234567"))
+        assertEquals("Bambu Support For PLA @Demo", chosen("PLA-S", "GFS02"))
+        assertEquals("Generic PETG", chosen("PETG", "GFS02")) // an ID that contradicts the material
+        for ((type, id) in listOf("ABS" to "GFG02", "ABS" to "GFB99", "PLA" to "", "PLA-S" to "")) assertFailsWith<IllegalArgumentException> { chosen(type, id) }
+    }
+
+    @Test fun onlyTheChosenFilamentsAreReplaced() {
+        val petg = Spool("PETG", "GFG02", "#FF0000")
+        val same = ServerPort.prepare(request().copy(filaments = listOf(petg, null)), project("Demo Printer"), spoolSource, "/engine/resources")
+        assertEquals("filament-1.json;", same.arguments[same.arguments.indexOf("--load-filaments") + 1])
+        val written = obj(same.files.getValue("filament-1.json"))
+        assertEquals("pandy filament 1", written.getValue("name").jsonPrimitive.content)
+        assertEquals("""["255"]""", written.getValue("nozzle_temperature").toString()); assertEquals("""["#FF0000"]""", written.getValue("filament_colour").toString())
+        assertEquals(mapOf(0 to "Bambu PETG HF @Demo"), same.presets)
+        val converted = ServerPort.prepare(request().copy(filaments = listOf(petg, null)), project("Old Printer"), spoolSource, "/engine/resources")
+        assertEquals("filament-1.json;/engine/resources/profiles/BBL/filament/Generic PETG @Demo.json", converted.arguments[converted.arguments.indexOf("--load-filaments") + 1])
+        assertEquals(1, converted.arguments.count { it == "--load-filaments" })
+        val towers = project("Demo Printer").let { p -> Zip.write(Zip.read(p).mapValues { (k, v) -> if (k.endsWith("project_settings.config")) v.decodeToString().replaceFirst("{", """{"enable_prime_tower":"1",""").encodeToByteArray() else v }.toList(), true) }
+        assertTrue("--enable-prime-tower=1" in ServerPort.prepare(request().copy(filaments = listOf(petg, null)), towers, spoolSource, "/engine/resources").arguments) // loading filaments would switch it off
+        assertFalse(same.arguments.any { "prime-tower" in it })
+        assertFailsWith<IllegalArgumentException> { ServerPort.prepare(request().copy(filaments = listOf(petg)), project("Demo Printer"), spoolSource, "/engine/resources") }
+        assertFailsWith<IllegalArgumentException> { ServerPort.prepare(request().copy(filaments = listOf(petg)), zip("3D/3dmodel.model" to "<model/>"), spoolSource, "/engine/resources") }
+    }
+
+    @Test fun newColoursOrFilamentsGetNewPurgeVolumes() {
+        val coloured = project("Demo Printer").let { p -> Zip.write(Zip.read(p).mapValues { (k, v) -> if (k.endsWith("project_settings.config")) v.decodeToString()
+            .replaceFirst("{", """{"filament_colour":["#FFFFFF","#0000FF"],"filament_ids":["GFG02","GFG99"],"filament_type":["PETG","PETG"],""").encodeToByteArray() else v }.toList(), true) }
+        val same = Spool("PETG", "GFG02", "#FFFFFF")
+        fun told(spool: Spool) = ServerPort.prepare(request().copy(filaments = listOf(spool, null)), coloured, spoolSource, "/engine/resources")
+            .arguments.filter { it.startsWith("--filament-colour") }
+        assertEquals(listOf("--filament-colour=#000000;#0000FF"), told(same.copy(color = "#000000")))
+        // The designer's volumes stay for the very same filament in the same colour, or without a colour of its own.
+        assertEquals(emptyList(), told(same)); assertEquals(emptyList(), told(same.copy(color = null)))
+        // Another filament ID, or none: the same colour needs new volumes, too.
+        for (other in listOf(same.copy(id = "GFG99"), same.copy(id = ""))) assertEquals(listOf("--filament-colour=#FFFFFF;#0000FF"), told(other))
+    }
+
+    @Test fun aPlainModelIsNeverSlicedAsAnotherMaterial() {
+        val model = zip("3D/3dmodel.model" to "<model/>")
+        val hf = ServerPort.prepare(request().copy(filamentType = "PETG"), model, ProfileSource { if (it.endsWith("Generic PETG @Demo.json")) null else spools[it] }, "/engine/resources")
+        assertEquals("""["PETG"]""", obj(hf.files.getValue("filament.json")).getValue("filament_type").toString())
+        assertFailsWith<IllegalArgumentException> { ServerPort.prepare(request().copy(filamentType = "ABS"), model, spoolSource, "/engine/resources") }
+    }
 }

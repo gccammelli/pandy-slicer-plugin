@@ -4,7 +4,12 @@ import kotlinx.serialization.json.*
 
 /** Version 1 request from Pandy; the file itself is transferred separately by a temporary URI grant. */
 data class PhoneRequest(val id: String, val plate: Int, val name: String, val printer: String, val bed: String,
-                        val filamentType: String?, val filamentColor: String?, val settings: Map<String, String>)
+                        val filamentType: String?, val filamentColor: String?, val settings: Map<String, String>,
+                        /** The spools to print a project with, one per project filament; null keeps the project's own. Empty: all kept. */
+                        val filaments: List<Spool?> = emptyList())
+
+/** A loaded spool: its material ("PETG"), Bambu's filament ID when the printer names it ("GFG99"), and its colour. */
+data class Spool(val type: String, val id: String, val color: String?)
 
 /** Validates the public app-to-app contract before any engine invocation. */
 object PhoneProtocol {
@@ -17,6 +22,7 @@ object PhoneProtocol {
     /** Server-compatible settings, restricted to safe options available in the installed schema. */
     fun capabilities(schema: Schema): String = buildJsonObject {
         put("version", 1)
+        put("filaments", true) // a request may name the loaded spools
         put("settings", JsonArray(settings.values.filter { spec ->
             val key = spec.getValue("key").jsonPrimitive.content
             key !in BLOCKED_OPTIONS && schema[key] != null
@@ -33,7 +39,7 @@ object PhoneProtocol {
             require(root.keys == setOf("version")) { "Invalid capabilities request." }
             return PhoneRequest(id, 0, "", "", "", null, null, emptyMap())
         }
-        val allowed = setOf("version", "plate", "name", "printer", "bed_type", "filament_type", "filament_color", "settings")
+        val allowed = setOf("version", "plate", "name", "printer", "bed_type", "filament_type", "filament_color", "settings", "filaments")
         require(root.keys.all { it in allowed }) { "Unsupported request field." }
         fun string(key: String, max: Int, required: Boolean = true): String? {
             val value = root[key] ?: run { require(!required) { "Missing $key." }; return null }
@@ -68,6 +74,20 @@ object PhoneProtocol {
             }
             content
         }
-        return PhoneRequest(id, plate, name, printer, bed, type, color, overrides)
+        return PhoneRequest(id, plate, name, printer, bed, type, color, overrides, spools(root["filaments"]))
+    }
+
+    private fun spools(value: JsonElement?): List<Spool?> {
+        if (value == null) return emptyList()
+        require(value is JsonArray && value.size in 1..32) { "Invalid filaments." }
+        return value.map { entry ->
+            if (entry is JsonNull) return@map null
+            require(entry is JsonObject && entry.keys.all { it in setOf("type", "id", "color") } && entry.values.all { it is JsonPrimitive && it.isString }) { "Invalid filaments." }
+            fun text(key: String) = (entry[key] as? JsonPrimitive)?.content.orEmpty()
+            val color = text("color")
+            require(Regex("[A-Za-z0-9+\\- ]{1,40}").matches(text("type")) && text("type").isNotBlank() && Regex("[A-Za-z0-9_\\-]{0,40}").matches(text("id")) &&
+                Regex("(#[0-9a-fA-F]{6})?").matches(color)) { "Invalid filaments." }
+            Spool(text("type").trim(), text("id"), color.uppercase().ifEmpty { null })
+        }.takeIf { all -> all.any { it != null } }.orEmpty()
     }
 }

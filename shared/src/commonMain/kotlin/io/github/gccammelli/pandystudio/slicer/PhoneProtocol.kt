@@ -14,15 +14,6 @@ object PhoneProtocol {
     private val catalogue = json.parseToJsonElement(SERVER_SETTINGS_JSON).jsonObject
     private val settings = catalogue.getValue("settings").jsonArray.map { it.jsonObject }.associateBy { it.getValue("key").jsonPrimitive.content }
 
-    /** The current editor imports only geometry; do not silently discard a project's plates or profile. */
-    fun validateEditorModel(request: PhoneRequest, model: ByteArray) {
-        val entries = io.github.gccammelli.pandystudio.io.Zip.read(model)
-        require(request.plate == 1 && entries.keys.none { it.equals("Metadata/project_settings.config", true) || it.equals("Metadata/model_settings.config", true) }) {
-            "This project contains plate or profile settings that the editor cannot preserve yet."
-        }
-        require(entries.keys.any { it.endsWith(".model", true) }) { "This file has no 3MF model." }
-    }
-
     /** Server-compatible settings, restricted to safe options available in the installed schema. */
     fun capabilities(schema: Schema): String = buildJsonObject {
         put("version", 1)

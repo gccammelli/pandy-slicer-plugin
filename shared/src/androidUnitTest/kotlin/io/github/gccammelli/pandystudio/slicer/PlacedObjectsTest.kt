@@ -19,6 +19,16 @@ class PlacedObjectsTest {
         assertEquals(3, PlacedObjects.read(plate("same", "same", "<item objectid=\"9\"/>")).count)
     }
 
+    @Test fun saysWhetherObjectsBringTheirOwnLayers() {
+        assertEquals(false, PlacedObjects.read(plate("a")).ownLayers)
+        val model = "3D/3dmodel.model" to "<build><item /></build>".encodeToByteArray()
+        assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "Metadata/layer_heights_profile.txt" to "object_id=1|0;0.2".encodeToByteArray()))).ownLayers)
+        assertEquals(true, PlacedObjects.read(Zip.write(listOf(model, "metadata/Layer_Config_Ranges.XML" to "<objects/>".encodeToByteArray()))).ownLayers)
+        fun settings(key: String) = Zip.write(listOf(model, "Metadata/model_settings.config" to "<config><object id=\"1\"><metadata key=\"$key\" value=\"1\"/></object></config>".encodeToByteArray()))
+        assertEquals(true, PlacedObjects.read(settings("layer_height")).ownLayers)
+        assertEquals(false, PlacedObjects.read(settings("extruder")).ownLayers)
+    }
+
     @Test fun countsTagsAcrossReadBufferEdges() {
         // One tag starting at each offset round the 64 KiB buffer's end.
         for (pad in (1 shl 16) - 8..(1 shl 16) + 2)

@@ -215,8 +215,9 @@ MODELS = {
 }
 
 
-def write_3mf(path: Path, objects):
-    """objects: [(name, Mesh, (x, y, z) placement of the mesh's origin)]. Units mm, Bambu-style plain project."""
+def write_3mf(path: Path, objects, filaments=()):
+    """objects: [(name, Mesh, (x, y, z) placement of the mesh's origin)]. Units mm, Bambu-style plain project.
+    [filaments]: the number of the filament each object is printed with. Written like the app does: only if one isn't the first."""
     res, build = [], []
     for i, (name, mesh, (px, py, pz)) in enumerate(objects, start=1):
         verts = "".join(f'<vertex x="{x:.6f}" y="{y:.6f}" z="{z:.6f}"/>' for x, y, z in mesh.v)
@@ -235,6 +236,12 @@ def write_3mf(path: Path, objects):
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
         z.writestr("3D/3dmodel.model", model)
+        if any(f != 1 for f in filaments):
+            numbers = "".join(f'<object id="{i}"><metadata key="extruder" value="{f}"/></object>' for i, f in enumerate(filaments, start=1))
+            instances = "".join(f'<model_instance><metadata key="object_id" value="{i}"/><metadata key="instance_id" value="0"/></model_instance>'
+                                for i in range(1, len(objects) + 1))
+            z.writestr("Metadata/model_settings.config", f'<?xml version="1.0" encoding="UTF-8"?>\n<config>{numbers}'
+                       f'<plate><metadata key="plater_id" value="1"/>{instances}</plate></config>\n')
 
 
 def centred(mesh, cx, cy):

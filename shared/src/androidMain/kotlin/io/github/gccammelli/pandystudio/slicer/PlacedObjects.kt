@@ -8,11 +8,16 @@ import java.util.zip.ZipInputStream
  * What stands on an editor plate: how many objects, and the plate's highest point in mm above the bed (null when the file
  * doesn't say it in a way this understands). Read in one pass, without unpacking the model into memory: it can be hundreds of MB.
  * Only for the plain 3MF Pandy's editor writes (ThreeMf.writePlain). Projects by others, which server mode slices, may
- * have comments or items that aren't to be printed, and never come here.
+ * have comments or items that aren't to be printed, and never come here. [ownLayers]: objects bring their own layer heights.
  */
-data class PlacedObjects(val count: Int, val height: Double?) {
+data class PlacedObjects(val count: Int, val height: Double?, val ownLayers: Boolean = false) {
     companion object {
         private const val MODEL = "3D/3dmodel.model"
+        /** Where a 3MF says that objects have layer heights of their own: a variable profile, or height ranges. */
+        private val LAYERS = setOf("Metadata/layer_heights_profile.txt", "Metadata/layer_config_ranges.xml")
+        /** Or the settings of single objects, which can hold one layer height for all of an object. */
+        private const val OBJECTS = "Metadata/model_settings.config"
+        private val LAYER_HEIGHT = Regex("""key\s*=\s*["']layer_height["']""")
 
         /**
          * Fails when the file is damaged before the plate's model or in it, or has none. Whatever else is wrong with it only
@@ -22,8 +27,11 @@ data class PlacedObjects(val count: Int, val height: Double?) {
             val heights = ModelHeights()
             var readable = true
             var count: Int? = null
+            var layers = false
             while (true) {
                 val entry = try { zip.nextEntry } catch (e: Exception) { if (count == null) throw e; readable = false; null } ?: break
+                if (LAYERS.any { it.equals(entry.name, ignoreCase = true) }) layers = true
+                if (entry.name.equals(OBJECTS, ignoreCase = true) && LAYER_HEIGHT.containsMatchIn(zip.readBytes().decodeToString())) layers = true
                 if (!entry.name.endsWith(".model")) continue
                 val items = ItemCounter(zip)
                 if (readable) readable = runCatching { heights.read(entry.name, items) }.isSuccess
@@ -31,7 +39,7 @@ data class PlacedObjects(val count: Int, val height: Double?) {
             }
             requireNotNull(count) { "The model file has no plate." }
             require(count > 0) { "The plate has no objects." }
-            PlacedObjects(count, if (readable) runCatching { heights.highest(MODEL) }.getOrNull() else null)
+            PlacedObjects(count, if (readable) runCatching { heights.highest(MODEL) }.getOrNull() else null, layers)
         }
     }
 

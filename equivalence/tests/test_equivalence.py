@@ -34,6 +34,19 @@ def example():
             'process_overrides': {'wall_loops': '3'}, 'filament_overrides': {}, 'args': [], 'note': 'fixture'}
 
 
+# The plates of both suites in release 0.1.12, for test_the_suites_keep_the_plates_they_had_in_0_1_12.
+SMOKE_0_1_12 = """
+09b8c99b 123a1714 174066a5 21fdefd2 2842aca4 2f5fbbf4 34e5ef17 37aa67d3 38ed368e 3e501e1f 3e5b7e62 4999c639
+535e3f1f 61da84a2 62417d62 650948c4 6a4cf934 6c491a9d 71fa7bb7 7610890f 77aed493 89b5e7f4 93c241e7 a4a31c49
+bf2c350b c3aedb21 ccce4b31 d7084067 dc1595ca f9a60639 fb34ece0
+"""
+SMOKE_STABLE_0_1_12 = """
+08a68d97 109bdf8b 150a22b7 174066a5 18290c1b 1a25dea2 1da5d706 2960f4dd 2bd6c1f3 31bbaf81 3739d98c 395262a5
+450858fd 47f036f7 4b0c3a66 645bc470 6e58c15b 78fb19af 80693e93 82cf4890 84b81cc3 87fd9ce1 90512367 9621c6c6
+9a05250c 9a1baf10 a199d348 a7628a81 d2212759 e06d4029 f1e2eda4
+"""
+
+
 class EquivalenceTests(unittest.TestCase):
     def test_loop_completion_diagnostic_preserves_material_difference(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,8 +81,8 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_smoke_stable_is_smoke_without_what_varies(self):
         with patch.object(cases, 'resolved_profiles', return_value={}):
-            smoke, stable = cases.smoke(), cases.smoke_stable()
-        plain, seeded = [c for c in smoke if not c.get('seeds')], [c for c in smoke if c.get('seeds')]
+            smoke, stable, varying = cases.smoke(), cases.smoke_stable(), [c['id'] for c in cases.varying()]
+        plain, seeded = [c for c in smoke if not c.get('seeds') and c['id'] not in varying], [c for c in smoke if c.get('seeds')]
         self.assertEqual((['all'], [[1, 2, 3]]), ([c['process_overrides'].get('fuzzy_skin') for c in seeded], [c['seeds'] for c in seeded]))
         self.assertEqual(seeded, stable[len(plain):], 'the detection is off there already')
         self.assertEqual('0', seeded[0]['process_overrides']['detect_floating_vertical_shell'])
@@ -102,6 +115,18 @@ class EquivalenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.materialise({**c, 'process_overrides': {'post_process': 'bad'}}, p)
 
+    def test_materialise_gives_each_filament_its_own_overrides_like_the_app(self):
+        own = [{'nozzle_temperature': ['231']}, {}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
+                patch.dict(cases.PRINTERS, {'M': ('M', 'P', 'F')}):
+            cases.materialise(cases.make('M', filaments=['F', 'F'], filament_overrides=own), Path(tmp))
+            temperatures = [json.loads((Path(tmp) / f'filament{i}.json').read_text()).get('nozzle_temperature') for i in (1, 2)]
+            self.assertEqual(['231'], temperatures[0])
+            self.assertNotEqual(['231'], temperatures[1])
+            for bad in ([{}], [{}, {'post_process': 'x'}]):
+                with self.assertRaises(ValueError):
+                    cases.materialise(cases.make('M', filaments=['F', 'F'], filament_overrides=bad), Path(tmp))
+
     def test_materialise_passes_nozzle_volume_types_like_the_app(self):
         # The same command line as SliceJob.arguments() (NozzleVolumeTypeTest in the app): the option before --slice.
         with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
@@ -116,6 +141,44 @@ class EquivalenceTests(unittest.TestCase):
             self.assertNotEqual(plain['id'], flow['id'])
             self.assertNotIn('nozzle_volume_type', (Path(tmp) / 'b' / 'machine.json').read_text())
 
+    def test_materialise_gives_objects_their_filament_colours_and_nozzles_like_the_app(self):
+        # The same command line as SliceJob.arguments() (SeveralFilamentsTest in the app).
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cases, 'preset_library', return_value=FakePresets()), \
+                patch.dict(cases.PRINTERS, {'M': ('M', 'P', 'F')}):
+            plain = cases.make('M', cases.plate('cube', 'cylinder'), filaments=['F', 'F'])
+            cases.materialise(plain, Path(tmp) / 'a')
+            both = cases.make('M', cases.printed_with(cases.plate('cube', 'cylinder'), 1, 2), filaments=['F', 'F'], colours=['#FFFFFF', '#212121'], filament_map=[2, 1])
+            self.assertEqual(['--load-settings', 'machine.json;process.json', '--load-filaments', 'filament1.json;filament2.json',
+                              '--filament-colour', '#FFFFFF;#212121', '--filament-map-mode', 'Manual', '--filament-map', '2,1',
+                              '--arrange', '0', '--slice', '0', '--export-3mf', 'out.gcode.3mf', 'model.3mf'], cases.materialise(both, Path(tmp) / 'b'))
+            self.assertNotEqual(plain['id'], both['id'])
+            with zipfile.ZipFile(Path(tmp) / 'a' / 'model.3mf') as z:
+                self.assertNotIn('Metadata/model_settings.config', z.namelist())
+            with zipfile.ZipFile(Path(tmp) / 'b' / 'model.3mf') as z:
+                settings = z.read('Metadata/model_settings.config').decode()
+            self.assertIn('<object id="1"><metadata key="extruder" value="1"/></object><object id="2"><metadata key="extruder" value="2"/></object>', settings)
+
+    def test_every_coloured_smoke_plate_uses_all_its_filaments(self):
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            coloured = [c for c in cases.smoke() if '--filament-colour' in c['args']]
+        self.assertEqual(6, len(coloured))
+        for c in coloured:
+            self.assertGreater(len(c['filaments']), 1, c['note'])
+            self.assertEqual(set(range(1, len(c['filaments']) + 1)), {o['filament'] for o in c['objects']}, c['note'])
+
+    def test_the_suites_keep_the_plates_they_had_in_0_1_12(self):
+        """Each plate is still compared as strictly as in that release. A plate's id also covers the model generator's code, so this
+        takes everything else in the case. The X2D that prints two filaments is the only plate of smoke missing from smoke-stable."""
+        def plates(suite):
+            return {hashlib.sha256(json.dumps({k: v for k, v in c.items() if k != 'id'}, sort_keys=True).encode()).hexdigest()[:8] for c in suite}
+        with patch.object(cases, 'resolved_profiles', return_value={}):
+            smoke, stable, varying = cases.smoke(), cases.smoke_stable(), cases.varying()
+        self.assertEqual(set(), set(SMOKE_0_1_12.split()) - plates(smoke))
+        self.assertEqual(set(), set(SMOKE_STABLE_0_1_12.split()) - plates(stable))
+        self.assertEqual(['X2D, a filament for each object'], [c['note'] for c in varying])
+        self.assertEqual(sorted(c['note'] for c in smoke if not c.get('seeds')),
+                         sorted([c['note'].removesuffix(', floating shells off') for c in stable if not c.get('seeds')] + [c['note'] for c in varying]))
+
     def test_the_plate_is_sliced_as_placed_like_the_app(self):
         # PlacementTest in the app expects the same numbers.
         square = lambda x, y: ['0x0', f'{x}x0', f'{x}x{y}', f'0x{y}']
@@ -125,6 +188,8 @@ class EquivalenceTests(unittest.TestCase):
                                (dict(printable_area=square(350, 320), extruder_printable_area=dual), (40, 284)),
                                (dict(printable_area=square(256, 256), extruder_printable_area=['20.5x0,256x0,256x256,20.5x256']), (36, 220))):
             self.assertEqual(['--arrange', '0', f'--wipe-tower-x={tower[0]}', f'--wipe-tower-y={tower[1]}'], cases.placement_arguments(machine))
+        self.assertEqual(['--arrange', '0', '--wipe-tower-x=15', '--wipe-tower-y=212'],
+                         cases.placement_arguments(dict(printable_area=square(256, 256)), cases.FOUR_FILAMENTS_ROOM))
         for unreadable in ({}, dict(printable_area=[]), dict(printable_area=['0x0', '256x0']), dict(printable_area=['0x0', 'a', '256x256'])):
             self.assertEqual(['--arrange', '0'], cases.placement_arguments(unreadable))
         self.assertIn('--wipe-tower-x=15', cases.placement_arguments(dict(printable_area=square(256, 256), extruder_printable_area=['', '0x0'])))
@@ -228,6 +293,20 @@ class EquivalenceTests(unittest.TestCase):
                 self.assertEqual(1, len(errors(wrong)), n)
             self.assertTrue(errors(['25', '40', '21', '29']))  # the two filaments swapped
             self.assertTrue(errors(['21', '29']))  # filament 2 missing
+            # Overrides of each filament's own, one value per nozzle variant, are found at the same places.
+            c['filament_overrides'] = [{key: first[key]}, {key: second[key]}]
+            self.assertEqual([], errors(['21', '29', '25', '40']))
+            self.assertEqual(1, len(errors(['21', '29', '25', '2'])))
+            # One value of each filament's own, where the sliced file lists every nozzle variant.
+            c['filament_overrides'] = [{key: ['23']}, {key: ['27']}]
+            for name, value in (('filament1', {**first, key: ['23']}), ('filament2', {**second, key: ['27']})):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            self.assertEqual([], errors(['23', '23', '27', '27']))
+            for wrong in (['23', '23', '23', '27'], ['23', '23', '27', '23'], ['23', '27', '27', '27']):
+                self.assertEqual(1, len(errors(wrong)), wrong)
+            for name, value in (('filament1', first), ('filament2', second)):
+                (p / f'{name}.json').write_text(json.dumps(value))
+            c['filament_overrides'] = {}
             # Filament 2's High Flow row missing from every list: consistent with itself, but not what was asked for.
             good.update(filament_self_index=['1', '1', '2'], filament_extruder_variant=[*names, names[0]])
             self.assertTrue(errors(['21', '29', '25']))

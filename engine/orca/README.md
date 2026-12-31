@@ -156,8 +156,8 @@ than the pinned one. It prepares identical jobs for reference and candidate.
 Without options it runs four quick cases: X1 Carbon cube, Benchy and gear, plus
 an A1 cube. `--all` runs every case in its `CASES` table: also mixed feature
 plates on X1 Carbon, P1S, A1 mini and H2D, tree and normal supports, classic
-walls, gyroid infill, ironing, vase mode, by-object printing and a plate with
-two filaments. `--case NAME` (repeatable) picks cases. Benchy uses the existing
+walls, gyroid infill, ironing, vase mode, by-object printing and plates with
+two and four filaments. `--case NAME` (repeatable) picks cases. Benchy uses the existing
 pinned model at `build/reference/resources/model/3DBenchy.stl`.
 
 ```sh

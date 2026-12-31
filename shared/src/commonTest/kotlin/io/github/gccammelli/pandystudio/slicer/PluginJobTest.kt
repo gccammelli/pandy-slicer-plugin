@@ -22,7 +22,7 @@ class PluginJobTest {
             val request = job.replace("""{"wall_loops":"3"}""", """{"wall_loops":"$value"},"filament_overrides":{"nozzle_temperature":["$value"]}""")
             val parsed = PluginJob.parse(request, byteArrayOf(1), limited)
             assertEquals(Setting.One(value), parsed.processOverrides["wall_loops"])
-            assertEquals(Setting.Many(listOf(value)), parsed.filamentOverrides["nozzle_temperature"])
+            assertEquals(Setting.Many(listOf(value)), parsed.filamentOverrides.single()["nozzle_temperature"])
             assertEquals(true, "\"$value\"" in parsed.files().getValue("process.json").decodeToString())
             assertEquals(true, "\"$value\"" in parsed.files().getValue("filament1.json").decodeToString())
         }

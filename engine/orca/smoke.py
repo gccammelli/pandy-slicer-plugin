@@ -24,6 +24,8 @@ import reference as official
 
 X1C = ('Bambu Lab X1 Carbon 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C')
 A1 = ('Bambu Lab A1 0.4 nozzle', '0.20mm Standard @BBL A1', 'Bambu PLA Basic @BBL A1')
+P1S = ('Bambu Lab P1S 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C')
+H2D = ('Bambu Lab H2D 0.4 nozzle', '0.20mm Standard @BBL H2D', 'Bambu PLA Basic @BBL H2D')
 FEATURES = ('overhangs', 'bridge', 'tube', 'thin')
 # name: (printer, process, first filament), models, process overrides, further filaments
 CASES = {
@@ -41,10 +43,21 @@ CASES = {
     'vase': (A1, ('cube',), {'spiral_mode': '1', 'wall_loops': '1', 'top_shell_layers': '0', 'sparse_infill_density': '0%'}, ()),
     'sequential': (X1C, ('cube', 'cube', 'cube'), {'print_sequence': 'by object'}, ()),
     'two-filaments': (X1C, ('cube', 'cylinder'), {}, ('Bambu PETG HF @BBL X1C',)),
+    'two-colours': (X1C, ('cube', 'cylinder'), {}, ('Bambu PLA Matte @BBL X1C',)),
+    'four-colours': (P1S, ('cube', 'cylinder', 'cube', 'cylinder'), {}, (P1S[2],) * 3),
     'a1-mini': (('Bambu Lab A1 mini 0.4 nozzle', '0.20mm Standard @BBL A1M', 'Bambu PLA Basic @BBL A1M'), FEATURES, {}, ()),
-    'p1s': (('Bambu Lab P1S 0.4 nozzle', '0.20mm Standard @BBL X1C', 'Bambu PLA Basic @BBL X1C'), FEATURES, {}, ()),
-    'h2d': (('Bambu Lab H2D 0.4 nozzle', '0.20mm Standard @BBL H2D', 'Bambu PLA Basic @BBL H2D'), FEATURES, {}, ()),
+    'p1s': (P1S, FEATURES, {}, ()),
+    'h2d': (H2D, FEATURES, {}, ()),
+    'h2d-two-colours': (H2D, ('cube', 'cylinder'), {}, (H2D[2],)),
+    'h2d-nozzles': (H2D, ('cube', 'cylinder'), {}, (H2D[2],)),
+    'two-temperatures': (X1C, ('cube', 'cylinder'), {}, (X1C[2],)),
 }
+# The objects of these take the filaments in turn, each in its own colour.
+COLOURED = {'two-colours', 'four-colours', 'h2d-two-colours', 'h2d-nozzles', 'two-temperatures'}
+# A nozzle chosen for each filament (1 is the left one), here the other way round from the filaments' order.
+MAPPED = {'h2d-nozzles': [2, 1]}
+# Changes for each filament by itself.
+CHANGED = {'two-temperatures': [{'nozzle_temperature': ['230']}, {}]}
 QUICK = ['cube', 'benchy', 'gear', 'a1']
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -78,8 +91,14 @@ for name in args.cases or (list(CASES) if args.all else QUICK):
     if candidate and not (folder / 'reference/out.gcode.3mf').is_file():
         raise SystemExit(f'Run the official reference first: {name}')
     selected, models, overrides, more_filaments = CASES[name]
-    case = dict(printer=selected[0], process=selected[1], filaments=[selected[2], *more_filaments],
-                objects=cases.plate(*models, overrides=overrides), process_overrides=overrides, filament_overrides={}, args=['--strict'])
+    filaments = [selected[2], *more_filaments]
+    colours = cases.COLOURS[:len(filaments)] if name in COLOURED else []
+    nozzles = MAPPED.get(name, [])
+    mapping = ['--filament-map-mode', 'Manual', '--filament-map', ','.join(map(str, nozzles))] if nozzles else []
+    case = dict(printer=selected[0], process=selected[1], filaments=filaments,
+                objects=cases.printed_with(cases.plate(*models, overrides=overrides), *(i % max(1, len(colours)) + 1 for i in range(len(models)))),
+                process_overrides=overrides, filament_overrides=CHANGED.get(name, {}), args=['--strict', *(['--filament-colour', ';'.join(colours)] if colours else []), *mapping],
+                **({'filament_colors': colours} if colours else {}), **({'filament_map': [str(n) for n in nozzles]} if nozzles else {}), **({'tower_room': cases.FOUR_FILAMENTS_ROOM} if len(filaments) > 2 else {}))
     if inputs.exists():
         shutil.rmtree(inputs)
     cli = cases.materialise(case, inputs)

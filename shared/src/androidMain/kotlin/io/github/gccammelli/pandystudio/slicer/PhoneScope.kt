@@ -9,9 +9,28 @@ import org.xml.sax.SAXException
 
 /** Rejects unsafe per-object or per-layer overrides before invoking the engine. */
 object PhoneScope {
-    fun check(model: ByteArray, settings: Map<String, String>) {
-        val entries = Zip.read(model)
+    /** The files whose content is checked; of the others only the names matter. */
+    private val DOCUMENTS = setOf("metadata/model_settings.config", "metadata/layer_config_ranges.xml")
+
+    fun check(model: ByteArray, settings: Map<String, String>) = check(Zip.read(model), settings, onePlate = false)
+
+    /**
+     * For a plate from the editor, which is one plate without settings of its own for the whole project: the job brings
+     * the presets. Objects may carry settings, such as their filament, but no blocked one.
+     */
+    fun checkEditor(model: ByteArray) {
+        // Only the settings are unpacked: the model itself can be hundreds of MB (PlacedObjects).
+        val entries = Zip.read(model) { it.lowercase() in DOCUMENTS }
+        require(entries.keys.none { it.equals("Metadata/project_settings.config", ignoreCase = true) }) {
+            "This project has its own settings, which the editor's job would replace."
+        }
+        check(entries, emptyMap(), onePlate = true)
+    }
+
+    private fun check(entries: Map<String, ByteArray>, settings: Map<String, String>, onePlate: Boolean = false) {
         val names = entries.keys.associateBy { it.lowercase() }
+        // Which of the two the engine reads isn't the same question as which was checked here.
+        require(names.size == entries.size) { "This project has files whose names differ only in capitals." }
         require("metadata/slic3r_pe_model.config" !in names) { "This project has unsupported third-party object settings." }
         fun document(name: String): org.w3c.dom.Document? {
             val path = names[name] ?: return null
@@ -28,6 +47,7 @@ object PhoneScope {
             catch (_: Exception) { throw IllegalArgumentException("The project's object settings could not be checked.") }
         }
         document("metadata/model_settings.config")?.let { doc ->
+            require(!onePlate || doc.getElementsByTagName("plate").length <= 1) { "This project has more than one plate." }
             val nodes = doc.getElementsByTagName("*")
             for (i in 0 until nodes.length) {
                 val item = nodes.item(i) as? Element ?: continue

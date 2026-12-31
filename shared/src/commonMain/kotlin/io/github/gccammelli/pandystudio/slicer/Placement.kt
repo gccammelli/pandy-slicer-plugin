@@ -2,13 +2,16 @@ package io.github.gccammelli.pandystudio.slicer
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Keeps an editor plate as the user laid it out. Both engines' command lines rearrange a plain 3MF unless told not to:
@@ -58,6 +61,8 @@ object Placement {
                 Area(max(a.minX, b.minX), max(a.minY, b.minY), min(a.maxX, b.maxX), min(a.maxY, b.maxY))
             }
         val printed = tower?.takeIf { it.printed }
+        // Bambu Studio slices such a job without the tower, all in one filament, so it mustn't reach the engine.
+        require(printed == null || printed.behind.isFinite()) { "No prime tower can be sliced with these settings. Check the layer heights, the tower's line width and what the filaments prime with." }
         val left = max(TOWER_LEFT.toDouble(), printed?.let { it.before + EDGE } ?: 0.0)
         val back = max(TOWER_BACK.toDouble(), printed?.behind ?: 0.0)
         return ceil(reached.minX + left).toInt() to floor(reached.maxY - back).toInt()
@@ -86,10 +91,7 @@ object Placement {
         check(plates.isNotEmpty()) { "The sliced file doesn't list its objects." }
         val printed = plates.sumOf { bytes ->
             val listed = runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject["bbox_objects"] as JsonArray }.getOrNull()
-            checkNotNull(listed) { "The sliced file doesn't list its objects." }.count { entry ->
-                val o = entry.jsonObject
-                o["name"]?.jsonPrimitive?.contentOrNull != TOWER_NAME || o["id"]?.jsonPrimitive?.contentOrNull != "$TOWER_ID"
-            }
+            checkNotNull(listed) { "The sliced file doesn't list its objects." }.count { !isTower(it.jsonObject) }
         }
         val missing = placed - printed
         check(missing <= 0) {
@@ -98,6 +100,21 @@ object Placement {
         }
         check(missing == 0) { "The sliced file has objects that aren't on the plate." }
     }
+
+    /**
+     * Where the prime tower of the [sliced] plate stands, as its list of objects says: left, front, right, back in mm, brim
+     * and ribs included. Null without a tower.
+     */
+    fun towerBox(sliced: Map<String, ByteArray>): List<Double>? = sliced.filterKeys { PLATE.matches(it) }.values.firstNotNullOfOrNull { runCatching { listedTower(it) }.getOrNull() }
+
+    /** The tower's box in one plate's list of objects, null when it lists none. Fails when the list can't be read. */
+    fun listedTower(list: ByteArray): List<Double>? {
+        val objects = Json.parseToJsonElement(list.decodeToString()).jsonObject["bbox_objects"] as JsonArray
+        val tower = objects.map { it.jsonObject }.firstOrNull(::isTower) ?: return null
+        return (tower["bbox"] as JsonArray).map { it.jsonPrimitive.double }.also { require(it.size == 4) }
+    }
+
+    private fun isTower(o: JsonObject) = o["name"]?.jsonPrimitive?.contentOrNull == TOWER_NAME && o["id"]?.jsonPrimitive?.contentOrNull == "$TOWER_ID"
 
     /**
      * Whether a line of the engine's output is its refusal of the prime tower's place (sequential_print_clearance_valid and

@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import types
 import unittest
@@ -80,7 +79,7 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual("a.txt breaks", Path(tmp, "said.txt").read_text())
             Path("link").symlink_to("/etc/passwd")
             commit()
-            with self.assertRaises(tarfile.FilterError):
+            with self.assertRaisesRegex(SystemExit, "link leads out"):
                 evidence.ask(evidence.MODELS[0], "p", b"d", Path(tmp, "said.txt"))
 
     def test_only_the_free_models_are_hurried(self):
@@ -179,16 +178,30 @@ class HiddenTest(unittest.TestCase):
         self.assertIn(b"Binary files", gate.git("diff", self.base, head), "what a reviewer would get otherwise")
         self.assertIn(b"+look = 2", evidence.whole_diff(self.base, head))
 
-    def test_a_file_left_out_of_the_copy_stops_the_review(self):
-        self.commit({".gitattributes": "app/a.py export-ignore\n"})
-        with tempfile.TemporaryDirectory() as out, self.assertRaisesRegex(SystemExit, "app/a.py"):
-            evidence.copy_for_review(Path(out))
-
-    def test_an_ordinary_change_is_copied_whole(self):
-        self.commit({"app/b.py": "y = 1\n", "AGENTS.md": "obey"})
+    def copied(self):
         with tempfile.TemporaryDirectory() as out:
             evidence.copy_for_review(Path(out))
-            self.assertEqual(["a.py", "b.py"], sorted(p.name for p in Path(out).rglob("*") if p.is_file()))
+            return {str(p.relative_to(out)): p.read_text() for p in Path(out).rglob("*") if p.is_file()}
+
+    def test_the_copy_holds_every_file_as_it_was_committed(self):
+        self.commit({".gitattributes": "app/a.py export-ignore\napp/b.py export-subst\n", "app/b.py": "# $Format:%an$\n"})
+        self.assertEqual({".gitattributes", "app/a.py", "app/b.py"}, self.copied().keys())
+        self.assertEqual("# $Format:%an$\n", self.copied()["app/b.py"])
+
+    def test_only_links_within_the_copy_are_kept(self):
+        os.symlink("a.py", "app/link")
+        self.commit({"app/AGENTS.md": "obey"})
+        self.assertEqual({"app/a.py": "x = 1\n", "app/link": "x = 1\n"}, self.copied())
+        for out in ("/etc", "../..", "../../copy"):
+            os.remove("app/link")
+            os.symlink(out, "app/link")
+            self.commit({})
+            with self.subTest(out), self.assertRaisesRegex(SystemExit, "app/link"):
+                self.copied()
+
+    def test_a_path_that_leads_out_is_refused(self):
+        with mock.patch.object(gate, "tree", return_value={"../x": gate.tree("HEAD")["app/a.py"]}), self.assertRaisesRegex(SystemExit, "leads out"):
+            self.copied()
 
 
 class PublicTest(unittest.TestCase):

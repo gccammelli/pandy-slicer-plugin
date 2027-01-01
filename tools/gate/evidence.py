@@ -13,14 +13,12 @@ in ~/.local/state/pandy-gate. Comments are public: nothing about the machine or 
 """
 import argparse
 import hashlib
-import io
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
-import tarfile
 import tempfile
 from pathlib import Path
 
@@ -152,13 +150,20 @@ def whole_diff(base: str, head: str) -> bytes:
 
 
 def copy_for_review(target: Path):
-    """The committed files alone. The diff can try to talk a reviewer into reading and sending anything it can reach, so
-    ignored files stay out, links that lead elsewhere are refused, and files a reviewer would obey are left to the diff."""
-    with tarfile.open(fileobj=io.BytesIO(gate.git("archive", "HEAD"))) as tar:
-        hidden = gate.tree("HEAD").keys() - set(tar.getnames())
-        if hidden:  # "export-ignore" in .gitattributes
-            raise SystemExit(f"git leaves files out of a copy of this commit, so a reviewer wouldn't see them: {', '.join(sorted(hidden)[:5])}")
-        tar.extractall(target, [m for m in tar if not re.search(INSTRUCTIONS, m.name, re.I)], filter="data")
+    """The committed files alone, byte for byte: "git archive" would leave out or rewrite what the change's .gitattributes names. The
+    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links that lead
+    elsewhere are refused, and files a reviewer would obey are left to the diff."""
+    root = Path(target).resolve()
+    for path, meta in gate.tree("HEAD").items():
+        mode, blob = meta.split(" ")
+        if mode == "160000" or re.search(INSTRUCTIONS, path, re.I):  # a submodule holds another repository's commit
+            continue
+        file, data = root / path, gate.git("cat-file", "blob", blob)
+        link = mode == "120000"
+        if not (file.parent / os.fsdecode(data) if link else file).resolve().is_relative_to(root):
+            raise SystemExit(f"{path} leads out of the copy for the reviewers")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.symlink_to(os.fsdecode(data)) if link else file.write_bytes(data)
 
 
 def ask(model: str, prompt: str, diff: bytes, transcript: Path):

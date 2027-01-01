@@ -142,13 +142,22 @@ def line(text) -> str:
 REVIEWER = {"permission": {"*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow", "external_directory": "deny"}}
 
 
+NO_ATTRIBUTES = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree
 INSTRUCTIONS = r"(^|/)(\.opencode|\.claude|\.agents|\.gemini|opencode\.jsonc?|(AGENTS|CLAUDE|CONTEXT|GEMINI)(\.\w+)?\.md)(/|$)"
+
+
+def whole_diff(base: str, head: str) -> bytes:
+    """Without the .gitattributes of the change: "*.py -diff" would show a reviewer "Binary files differ" and no more."""
+    return gate.git(f"--attr-source={NO_ATTRIBUTES}", "diff", base, head, "--", ".", *(f":(exclude){g}" for g in GENERATED))
 
 
 def copy_for_review(target: Path):
     """The committed files alone. The diff can try to talk a reviewer into reading and sending anything it can reach, so
     ignored files stay out, links that lead elsewhere are refused, and files a reviewer would obey are left to the diff."""
     with tarfile.open(fileobj=io.BytesIO(gate.git("archive", "HEAD"))) as tar:
+        hidden = gate.tree("HEAD").keys() - set(tar.getnames())
+        if hidden:  # "export-ignore" in .gitattributes
+            raise SystemExit(f"git leaves files out of a copy of this commit, so a reviewer wouldn't see them: {', '.join(sorted(hidden)[:5])}")
         tar.extractall(target, [m for m in tar if not re.search(INSTRUCTIONS, m.name, re.I)], filter="data")
 
 
@@ -188,7 +197,7 @@ def review(args):
     gate.git("fetch", "-q", "origin", pr["base"]["ref"])
     base = gate.git("merge-base", head, f"origin/{pr['base']['ref']}").decode().strip()
     omitted = gate.git("diff", "--name-only", base, head, "--", *GENERATED).decode().split()
-    diff = gate.git("diff", base, head, "--", ".", *(f":(exclude){g}" for g in GENERATED))
+    diff = whole_diff(base, head)
     answers = Path(args.answers).read_text() if args.answers else ""
     before, failed = gate.records(gate.pages(f"repos/{REPO}/issues/{args.number}/comments")), []
     if any(m.startswith("agy/") for m in args.model or ()) and not gate.ours(pr):

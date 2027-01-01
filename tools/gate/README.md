@@ -59,6 +59,9 @@ network but a proxy to four Google hosts, no privileges, a read-only disk, and a
 never uses paid credits, and doesn't start when the weekly or five-hour quota that is left may not be enough to finish.
 If any part of this fails, there is no review.
 
+A change can't hide from its reviewers with a `.gitattributes` file: the diff is made without it, and there is no review if git
+would leave a file out of the copy they read. This needs git 2.41 or newer.
+
 A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge
 them doesn't count, so nobody can ask until the answer suits them.
 

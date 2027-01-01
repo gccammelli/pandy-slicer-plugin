@@ -155,6 +155,42 @@ class ReviewTest(unittest.TestCase):
                 evidence.verdict(text, "n1")
 
 
+class HiddenTest(unittest.TestCase):
+    """A change must not be able to hide itself from a reviewer with .gitattributes."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+        subprocess.run(["git", "init", "-q", "."], check=True)
+        self.base = self.commit({"app/a.py": "x = 1\n"})
+
+    def commit(self, files):
+        for path, text in files.items():
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(text)
+        subprocess.run(["git", "add", "-A"], check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], check=True)
+        return gate.git("rev-parse", "HEAD").decode().strip()
+
+    def test_the_diff_shows_the_code(self):
+        head = self.commit({".gitattributes": "*.py -diff\n", "app/a.py": "look = 2\n"})
+        self.assertIn(b"Binary files", gate.git("diff", self.base, head), "what a reviewer would get otherwise")
+        self.assertIn(b"+look = 2", evidence.whole_diff(self.base, head))
+
+    def test_a_file_left_out_of_the_copy_stops_the_review(self):
+        self.commit({".gitattributes": "app/a.py export-ignore\n"})
+        with tempfile.TemporaryDirectory() as out, self.assertRaisesRegex(SystemExit, "app/a.py"):
+            evidence.copy_for_review(Path(out))
+
+    def test_an_ordinary_change_is_copied_whole(self):
+        self.commit({"app/b.py": "y = 1\n", "AGENTS.md": "obey"})
+        with tempfile.TemporaryDirectory() as out:
+            evidence.copy_for_review(Path(out))
+            self.assertEqual(["a.py", "b.py"], sorted(p.name for p in Path(out).rglob("*") if p.is_file()))
+
+
 class PublicTest(unittest.TestCase):
     def test_comments_name_no_folder_or_private_term(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(evidence, ROOT=Path("/home/someone/repo"), PRIVATE_TERMS=Path(tmp) / "terms"), \

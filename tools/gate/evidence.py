@@ -151,19 +151,18 @@ def whole_diff(base: str, head: str) -> bytes:
 
 def copy_for_review(target: Path):
     """The committed files alone, byte for byte: "git archive" would leave out or rewrite what the change's .gitattributes names. The
-    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links that lead
-    elsewhere are refused, and files a reviewer would obey are left to the diff."""
+    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links are refused
+    wherever they lead, and files a reviewer would obey are left to the diff."""
     root = Path(target).resolve()
     for path, meta in gate.tree("HEAD").items():
         mode, blob = meta.split(" ")
         if mode == "160000" or re.search(INSTRUCTIONS, path, re.I):  # a submodule holds another repository's commit
             continue
-        file, data = root / path, gate.git("cat-file", "blob", blob)
-        link = mode == "120000"
-        if not (file.parent / os.fsdecode(data) if link else file).resolve().is_relative_to(root):
-            raise SystemExit(f"{path} leads out of the copy for the reviewers")
+        file = root / path
+        if mode == "120000" or not file.resolve().is_relative_to(root):
+            raise SystemExit(f"{path} is a link or leads out of the copy for the reviewers, so there is no review")
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.symlink_to(os.fsdecode(data)) if link else file.write_bytes(data)
+        file.write_bytes(gate.git("cat-file", "blob", blob))
 
 
 def ask(model: str, prompt: str, diff: bytes, transcript: Path):

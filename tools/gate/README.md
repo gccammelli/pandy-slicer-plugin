@@ -60,7 +60,7 @@ never uses paid credits, and doesn't start when the weekly or five-hour quota th
 If any part of this fails, there is no review.
 
 A change can't hide from its reviewers with a `.gitattributes` file: the diff is made without it, and the
-copy they read holds every file exactly as it was committed. This needs git 2.41 or newer.
+copy they read holds every file exactly as it was committed. A change with a link in it gets no review. This needs git 2.41 or newer.
 
 A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge
 them doesn't count, so nobody can ask until the answer suits them.

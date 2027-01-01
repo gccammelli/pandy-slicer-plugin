@@ -79,7 +79,7 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual("a.txt breaks", Path(tmp, "said.txt").read_text())
             Path("link").symlink_to("/etc/passwd")
             commit()
-            with self.assertRaisesRegex(SystemExit, "link leads out"):
+            with self.assertRaisesRegex(SystemExit, "link is a link"):
                 evidence.ask(evidence.MODELS[0], "p", b"d", Path(tmp, "said.txt"))
 
     def test_only_the_free_models_are_hurried(self):
@@ -188,16 +188,17 @@ class HiddenTest(unittest.TestCase):
         self.assertEqual({".gitattributes", "app/a.py", "app/b.py"}, self.copied().keys())
         self.assertEqual("# $Format:%an$\n", self.copied()["app/b.py"])
 
-    def test_only_links_within_the_copy_are_kept(self):
-        os.symlink("a.py", "app/link")
+    def test_files_that_instruct_agents_stay_out_of_the_copy(self):
         self.commit({"app/AGENTS.md": "obey"})
-        self.assertEqual({"app/a.py": "x = 1\n", "app/link": "x = 1\n"}, self.copied())
-        for out in ("/etc", "../..", "../../copy"):
-            os.remove("app/link")
+        self.assertEqual({"app/a.py": "x = 1\n"}, self.copied())
+
+    def test_any_link_is_refused(self):
+        for out in ("a.py", "../..", "/etc"):
             os.symlink(out, "app/link")
             self.commit({})
             with self.subTest(out), self.assertRaisesRegex(SystemExit, "app/link"):
                 self.copied()
+            os.remove("app/link")
 
     def test_a_path_that_leads_out_is_refused(self):
         with mock.patch.object(gate, "tree", return_value={"../x": gate.tree("HEAD")["app/a.py"]}), self.assertRaisesRegex(SystemExit, "leads out"):

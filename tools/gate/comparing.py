@@ -26,6 +26,8 @@ ORCA_IMAGE = os.environ.get("ORCA_IMAGE", "pandy-orca-build")  # as Orca's build
 ORCA_QEMU_IMAGE = os.environ.get("PANDY_ORCA_QEMU_IMAGE", "pandy-orca-qemu")
 STABLE = "smoke-stable"
 ARM = f"arm:{STABLE}"
+# The phone build with the default settings, on the cases smoke-stable leaves out.
+ARM_DEFAULT = "arm:smoke-default"
 BAMBU_STUDIO = "https://github.com/bambulab/BambuStudio"
 
 
@@ -141,7 +143,8 @@ def every_time(rounds: list) -> dict:
 
 def bambu_parity(inputs: str, binary: str, made_by: str) -> tuple:
     """Five runs with floating-shell detection off, where every plate must come out byte for byte the same each time,
-    and as many of the phone build, emulated.
+    and as many of the phone build, emulated. The cases the official build doesn't repeat are left out of those, so the
+    phone build is compared on them with the default settings instead, as the PC build is below.
     Then, for the default settings, ten runs of the suite against twenty official ones; a case that never matched gets forty more against eighty.
 
     Every run is kept for as long as the engine and this file stay the same, so starting again continues the count: it can't be
@@ -153,7 +156,10 @@ def bambu_parity(inputs: str, binary: str, made_by: str) -> tuple:
         lines = ledger.read_text().splitlines() if ledger.exists() else []
         return [r for r in map(json.loads, lines) if (r["inputs"], r["binary"], r.get("made_by")) == (inputs, binary, made_by)]
 
-    def compare(suite: str, ref_runs: int, build="x86_64"):
+    sys.path.insert(0, str(ROOT / "equivalence"))
+    from pandy_equiv import cases
+
+    def compare(suite: str, ref_runs: int, build="x86_64", label=None):
         name = f"gate-{secrets.token_hex(6)}"
         run(sys.executable, "run.py", "check", "--suite", suite, "--candidate", build, "--ref-runs", ref_runs, "--name", name, cwd=ROOT / "equivalence")
         out = ROOT / "build/equiv" / name
@@ -165,24 +171,33 @@ def bambu_parity(inputs: str, binary: str, made_by: str) -> tuple:
         # run.py keeps the G-code of every row it failed.
         results |= {r["id"]: "failed" for r in rows if results[r["id"]] == "differs" and r["status"] == "FAIL" and unsafe(out, r, image)}
         with ledger.open("a") as f:
-            f.write(json.dumps({"inputs": inputs, "binary": binary, "made_by": made_by, "suite": suite if build == "x86_64" else ARM, "ref_runs": ref_runs, "reference_image": image,
+            f.write(json.dumps({"inputs": inputs, "binary": binary, "made_by": made_by, "suite": label or (suite if build == "x86_64" else ARM), "ref_runs": ref_runs, "reference_image": image,
                                 "cases": results}) + "\n")
 
     while sum(r["suite"] == STABLE for r in rounds()) < gate.STABLE_RUNS:
         compare(STABLE, 1)
     while sum(r["suite"] == ARM for r in rounds()) < gate.STABLE_RUNS:
         compare(STABLE, 1, "aarch64")
+    varying = "case:" + ",".join(c["id"] for c in cases.varying())
+    while sum(r["suite"] == ARM_DEFAULT for r in rounds()) < gate.BAMBU_RUNS:
+        compare(varying, gate.BAMBU_REF_RUNS, "aarch64", ARM_DEFAULT)
+    def arm_missed():
+        return [n for n, c in tally([r for r in rounds() if r["suite"].startswith(ARM_DEFAULT)]).items() if result_of(c) == "differs"]
+    missed = arm_missed()
+    while missed and sum(r["suite"] == f"{ARM_DEFAULT}:more" for r in rounds()) < 4 * gate.BAMBU_RUNS:
+        compare("case:" + ",".join(missed), 4 * gate.BAMBU_REF_RUNS, "aarch64", f"{ARM_DEFAULT}:more")
     while sum(r["suite"] == "smoke" for r in rounds()) < gate.BAMBU_RUNS:
         compare("smoke", gate.BAMBU_REF_RUNS)
-    missed = [n for n, c in tally([r for r in rounds() if r["suite"] not in (STABLE, ARM)]).items() if result_of(c) == "differs"]
+    missed = [n for n, c in tally([r for r in rounds() if r["suite"] not in (STABLE, ARM) and not r["suite"].startswith(ARM_DEFAULT)]).items() if result_of(c) == "differs"]
     while missed and sum(r["suite"].startswith("case:") for r in rounds()) < 4 * gate.BAMBU_RUNS:
         compare("case:" + ",".join(missed), 4 * gate.BAMBU_REF_RUNS)
     done = rounds()
     stable, arm = ([r for r in done if r["suite"] == suite] for suite in (STABLE, ARM))
-    counts = tally([r for r in done if r["suite"] not in (STABLE, ARM)])
+    counts = tally([r for r in done if r["suite"] not in (STABLE, ARM) and not r["suite"].startswith(ARM_DEFAULT)])
+    on_phone = [r for r in done if r["suite"].startswith(ARM_DEFAULT)]
     smoke = [r for r in done if r["suite"] == "smoke"]
     return {n: result_of(c) for n, c in counts.items()}, {
-        "stable_runs": len(stable), "stable": every_time(stable), "arm_runs": len(arm), "arm": every_time(arm), "runs": len(smoke), "ref_runs": min(r["ref_runs"] for r in smoke), "counts": counts, "reference_images": sorted({str(r["reference_image"]) for r in done})}
+        "stable_runs": len(stable), "stable": every_time(stable), "arm_runs": len(arm), "arm": every_time(arm), "arm_default_runs": sum(r["suite"] == ARM_DEFAULT for r in on_phone), "arm_default": {n: result_of(c) for n, c in tally(on_phone).items()}, "runs": len(smoke), "ref_runs": min(r["ref_runs"] for r in smoke), "counts": counts, "reference_images": sorted({str(r["reference_image"]) for r in done})}
 
 
 def shipped(engine: Path) -> str:

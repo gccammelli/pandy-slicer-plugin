@@ -39,6 +39,8 @@ MIN_PARITY_CASES = {"bambu": 37, "orca": 22}
 BAMBU_RUNS, BAMBU_REF_RUNS = 10, 20
 # With floating-shell detection off it repeats itself exactly, and then so must the engine, every time.
 STABLE_RUNS, MIN_STABLE_CASES = 5, 36
+# The cases that don't repeat even so (cases.varying()): the phone build is compared on them with the default settings.
+MIN_ARM_DEFAULT_CASES = 1
 # The engines as the APK carries them. The build for phones can round differently from the one for PCs, so it is compared too.
 LIBRARIES = {"bambu": "lib/arm64-v8a/libpandy_engine.so", "orca": "lib/arm64-v8a/libpandy_orca.so"}
 MIN_ARM_CASES = {"bambu": MIN_STABLE_CASES, "orca": MIN_PARITY_CASES["orca"]}
@@ -301,6 +303,11 @@ def parity_problems(record, engine: str, version: str, known: dict) -> list:
         problems.append(f"the phone build of {engine} was compared on {len(arm)} of {MIN_ARM_CASES[engine]} cases")
     if engine == "bambu" and record.get("arm_runs", 0) < STABLE_RUNS:
         problems.append(f"the phone build of bambu needs {STABLE_RUNS} runs of the smoke-stable suite")
+    if engine == "bambu":
+        varying = record.get("arm_default") or {}
+        if record.get("arm_default_runs", 0) < BAMBU_RUNS or len(varying) < MIN_ARM_DEFAULT_CASES:
+            problems.append(f"the phone build of bambu needs {BAMBU_RUNS} runs with the default settings of what smoke-stable leaves out")
+        problems += [f"the phone build of bambu differs from the official build with the default settings: {name}" for name, result in sorted(varying.items()) if result != "same"]
     problems += [f"the phone build of {engine} differs from the official build: {name}" for name, result in sorted(arm.items()) if result != "same"]
     if engine == "orca" and record.get("eigen") is not True:
         problems.append("the eigen-parity test of orca's maths library hasn't passed")

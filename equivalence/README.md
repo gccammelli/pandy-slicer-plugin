@@ -80,7 +80,7 @@ is CC0 1.0. The test imports the mesh at its original size and centres it on the
 | Suite | Cases | What |
 |---|---|---|
 | `smoke` | 37 | every Bambu printer model with its default process and PLA; supports (tree, normal), vase mode, sequential printing, ironing, fuzzy skin, Arachne/classic walls, two and four coloured filaments, a filament with settings of its own, H2D and X2D two nozzles (chosen by the engine and by the user) |
-| `smoke-stable` | 36 | the `smoke` cases, except the X2D that prints two filaments (see Determinism), with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both |
+| `smoke-stable` | 36 | the `smoke` cases, except the X2D that prints two filaments (see Determinism), with floating-shell detection off (`detect_floating_vertical_shell`): the official build gives the same bytes every time, so every case must be `pass` on every run (see Determinism); another output of the official build doesn't count, nor a refusal by both. The merge gate compares the phone build on the case left out with the default settings |
 | `benchy` | 1 | the reference's hash-verified 3DBenchy on X1 Carbon, standard PLA settings |
 | `sweep` | 1001 | every process and filament option of `schema.json` (extracted from upstream `PrintConfig.cpp`), one at a time, at each interesting value: both booleans, every enum choice, min, max, values around the default |
 | `random:SEED:N` | N | N seeded combinations of 12 changed settings on 1-3 random models and a random printer; a seed re-runs exactly |
@@ -131,8 +131,8 @@ and 20 official runs of each smoke case:
 * **An X2D that prints two filaments is compared less strictly.** With the detection off the official build's own output
   varies there from run to run: 8 different outputs in 20 runs, 10 with the x86-64 engine, the two most common the same on
   both. We don't know the cause. That plate is therefore only in `smoke`, where one match with any official output is
-  enough, and never has to match five times out of five. The merge gate slices `smoke` with the x86-64 engine only, so the
-  arm64 build that ships isn't compared on this plate. With default settings 6 of 10 engine runs matched one of 20 official
+  enough, and never has to match five times out of five. The merge gate compares the arm64 build that ships on it the
+  same way, with the default settings and emulated. With default settings 6 of 10 engine runs matched one of 20 official
   ones; two of the three other outputs also differed in 24 extrusion or retraction lines and 0.09 mm of filament, as
   official outputs do among themselves.
 * The arm64 engine on a phone (OnePlus 3) gives the same picture: identical with that detection off, and with it on, every

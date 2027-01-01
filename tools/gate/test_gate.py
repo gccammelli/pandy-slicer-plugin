@@ -35,7 +35,9 @@ def phone(engine):
 def parity(engine):
     return {"kind": "parity", "made_by": "mc", "commit": OLD, "app": "older", "engine": engine, "engine_version": VERSIONS[engine],
             "engine_inputs": ENGINES[engine], "eigen": True, "arm_sha256": "1", "arm_runs": 5, "arm": {f"case{i}": "same" for i in range(gate.MIN_ARM_CASES[engine])}, "runs": 10, "ref_runs": 20,
-            "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])}}
+            "stable_runs": 5, "stable": {f"case{i}": "same" for i in range(gate.MIN_STABLE_CASES)}, "cases": {f"case{i}": "same" for i in range(gate.MIN_PARITY_CASES[engine])},
+            # Only Bambu Studio has a case that doesn't repeat: Orca's records carry neither field.
+            **({"arm_default_runs": 10, "arm_default": {"varying": "same"}} if engine == "bambu" else {})}
 
 
 def review(model, passed=True, commit=HEAD, said="1", judged=()):
@@ -141,6 +143,9 @@ class JudgeTest(unittest.TestCase):
 
     def test_the_phone_build_must_match_too_and_be_the_one_in_the_app(self):
         self.assertTrue(judge([*GOOD, {**parity("bambu"), "arm_runs": 4}]))
+        for change in ({"arm_default_runs": 9}, {"arm_default": {}}, {"arm_default": {"varying": "differs"}}, {"arm_default": {"varying": "failed"}}):
+            with self.subTest(change=change):
+                self.assertTrue(judge([*GOOD, {**parity("bambu"), **change}], {**NEED, "known": {"bambu": {"varying": "reason"}}}))
         for engine in gate.ENGINES:
             excused = {**NEED, "known": {engine: {"case1": "reason"}}}
             for change in ({"arm": {}}, {"arm": {**parity(engine)["arm"], "case1": "differs"}}, {"arm_sha256": None}, {"arm_sha256": "2"}):

@@ -200,6 +200,14 @@ class HiddenTest(unittest.TestCase):
                 self.copied()
             os.remove(name)
 
+    def test_a_submodule_is_refused(self):
+        with mock.patch.object(gate, "tree", return_value={"lib": "160000 " + "a" * 40}), self.assertRaisesRegex(SystemExit, "lib"):
+            self.copied()
+
+    def test_a_program_in_binary_form_gets_no_review(self):
+        with self.assertRaisesRegex(SystemExit, "wrapper.jar"):
+            evidence.whole_diff(self.base, self.commit({"wrapper.jar": "\0"}))
+
     def test_a_zero_byte_cannot_hide_a_change(self):
         picture = self.commit({"x.png": "\0"})
         self.assertIn(b"Binary files", evidence.whole_diff(self.base, picture))

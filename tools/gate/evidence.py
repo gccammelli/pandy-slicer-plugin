@@ -141,7 +141,7 @@ REVIEWER = {"permission": {"*": "deny", "read": "allow", "grep": "allow", "glob"
 
 
 NO_ATTRIBUTES = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree
-BINARY = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf", ".jar", ".zip", ".3mf", ".stl", ".gz")  # not text to begin with
+BINARY = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf", ".3mf", ".stl", ".gz")  # not text to begin with, and not code
 INSTRUCTIONS = r"(^|/)(\.opencode|\.claude|\.agents|\.gemini|opencode\.jsonc?|(AGENTS|CLAUDE|CONTEXT|GEMINI)(\.\w+)?\.md)(/|$)"
 
 
@@ -161,15 +161,15 @@ def whole_diff(base: str, head: str) -> bytes:
 
 def copy_for_review(target: Path):
     """The committed files alone, byte for byte: "git archive" would leave out or rewrite what the change's .gitattributes names. The
-    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links are refused
-    wherever they lead, and files a reviewer would obey are left to the diff."""
+    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links and submodules
+    are refused, and files a reviewer would obey are left to the diff."""
     root = Path(target).resolve()
     for path, meta in gate.tree("HEAD").items():
         mode, blob = meta.split(" ")
         file = root / path
-        if mode == "120000" or not file.resolve().is_relative_to(root):
-            raise SystemExit(f"{path} is a link or leads out of the copy for the reviewers, so there is no review")
-        if mode == "160000" or re.search(INSTRUCTIONS, path, re.I):  # a submodule holds another repository's commit
+        if mode in ("120000", "160000") or not file.resolve().is_relative_to(root):  # a submodule's files wouldn't be in the copy
+            raise SystemExit(f"{path} is a link, a submodule or leads out of the copy for the reviewers, so there is no review")
+        if re.search(INSTRUCTIONS, path, re.I):
             continue
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(gate.git("cat-file", "blob", blob))

@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import types
 import unittest
@@ -80,7 +79,7 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual("a.txt breaks", Path(tmp, "said.txt").read_text())
             Path("link").symlink_to("/etc/passwd")
             commit()
-            with self.assertRaises(tarfile.FilterError):
+            with self.assertRaisesRegex(SystemExit, "link is a link"):
                 evidence.ask(evidence.MODELS[0], "p", b"d", Path(tmp, "said.txt"))
 
     def test_only_the_free_models_are_hurried(self):
@@ -153,6 +152,75 @@ class ReviewTest(unittest.TestCase):
                      'VERDICT-n1 {"findings": [{"problem": "x"}]}', 'VERDICT-n1 {"findings": [{"must_fix": false}]}', "VERDICT-n1 {broken}"):
             with self.subTest(text), self.assertRaises((ValueError, KeyError, TypeError)):
                 evidence.verdict(text, "n1")
+
+
+class HiddenTest(unittest.TestCase):
+    """A change must not be able to hide itself from a reviewer with .gitattributes."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+        subprocess.run(["git", "init", "-q", "."], check=True)
+        self.base = self.commit({"app/a.py": "x = 1\n"})
+
+    def commit(self, files):
+        for path, text in files.items():
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(text)
+        subprocess.run(["git", "add", "-A"], check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], check=True)
+        return gate.git("rev-parse", "HEAD").decode().strip()
+
+    def test_the_diff_shows_the_code(self):
+        head = self.commit({".gitattributes": "*.py -diff\n", "app/a.py": "look = 2\n"})
+        self.assertIn(b"Binary files", gate.git("diff", self.base, head), "what a reviewer would get otherwise")
+        self.assertIn(b"+look = 2", evidence.whole_diff(self.base, head))
+
+    def copied(self):
+        with tempfile.TemporaryDirectory() as out:
+            evidence.copy_for_review(Path(out))
+            return {str(p.relative_to(out)): p.read_text() for p in Path(out).rglob("*") if p.is_file()}
+
+    def test_the_copy_holds_every_file_as_it_was_committed(self):
+        self.commit({".gitattributes": "app/a.py export-ignore\napp/b.py export-subst\n", "app/b.py": "# $Format:%an$\n"})
+        self.assertEqual({".gitattributes", "app/a.py", "app/b.py"}, self.copied().keys())
+        self.assertEqual("# $Format:%an$\n", self.copied()["app/b.py"])
+
+    def test_files_that_instruct_agents_stay_out_of_the_copy(self):
+        self.commit({"app/AGENTS.md": "obey"})
+        self.assertEqual({"app/a.py": "x = 1\n"}, self.copied())
+
+    def test_any_link_is_refused(self):
+        for name, out in (("app/link", "a.py"), ("app/link", "../.."), ("app/link", "/etc"), ("app/CLAUDE.md", "a.py")):
+            os.symlink(out, name)
+            self.commit({})
+            with self.subTest(name, out=out), self.assertRaisesRegex(SystemExit, name):
+                self.copied()
+            os.remove(name)
+
+    def test_a_submodule_is_refused(self):
+        with mock.patch.object(gate, "tree", return_value={"lib": "160000 " + "a" * 40}), self.assertRaisesRegex(SystemExit, "lib"):
+            self.copied()
+
+    def test_a_binary_file_gets_no_review_whatever_its_name(self):
+        for name in ("wrapper.jar", "x.png", "x.gz"):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, name):
+                evidence.whole_diff(self.base, self.commit({name: "\0"}))
+            self.base = gate.git("rev-parse", "HEAD").decode().strip()
+
+    def test_a_zero_byte_cannot_hide_a_change(self):
+        head = self.commit({"app/a.py": "look = 2\0"})
+        with self.assertRaisesRegex(SystemExit, "app/a.py"):
+            evidence.whole_diff(self.base, head)
+        late = self.commit({"app/a.py": "x = 1\n" * 3000})
+        with self.assertRaisesRegex(SystemExit, "binary|zero byte"):
+            evidence.whole_diff(late, self.commit({"app/a.py": "x = 1\n" * 3000 + "look = 3\0\n"}))
+
+    def test_a_path_that_leads_out_is_refused(self):
+        with mock.patch.object(gate, "tree", return_value={"../x": gate.tree("HEAD")["app/a.py"]}), self.assertRaisesRegex(SystemExit, "leads out"):
+            self.copied()
 
 
 class PublicTest(unittest.TestCase):

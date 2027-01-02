@@ -13,14 +13,12 @@ in ~/.local/state/pandy-gate. Comments are public: nothing about the machine or 
 """
 import argparse
 import hashlib
-import io
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
-import tarfile
 import tempfile
 from pathlib import Path
 
@@ -142,14 +140,37 @@ def line(text) -> str:
 REVIEWER = {"permission": {"*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow", "external_directory": "deny"}}
 
 
+NO_ATTRIBUTES = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree
 INSTRUCTIONS = r"(^|/)(\.opencode|\.claude|\.agents|\.gemini|opencode\.jsonc?|(AGENTS|CLAUDE|CONTEXT|GEMINI)(\.\w+)?\.md)(/|$)"
 
 
+def whole_diff(base: str, head: str) -> bytes:
+    """Without the .gitattributes of the change: "*.py -diff" would show a reviewer "Binary files differ" and no more. Of a binary
+    file nobody sees more than that, whatever its name says it is, so there is no review of a change that has one."""
+    def diff(*how):
+        return gate.git(f"--attr-source={NO_ATTRIBUTES}", "diff", *how, base, head, "--", ".", *(f":(exclude){g}" for g in GENERATED))
+
+    if unseen := [line.split("\t", 2)[2] for line in diff("--numstat", "--no-renames", "-z").decode(errors="replace").split("\0") if line.startswith("-\t-\t")]:
+        raise SystemExit(f"git takes these files for binary, so a reviewer wouldn't see what changed in them: {', '.join(unseen[:5])}")
+    if b"\0" in (text := diff()):  # git looks at the start of a file only, and a reviewer's tools may take the whole diff for binary
+        raise SystemExit("There is a zero byte in the change, so a reviewer might not see it")
+    return text
+
+
 def copy_for_review(target: Path):
-    """The committed files alone. The diff can try to talk a reviewer into reading and sending anything it can reach, so
-    ignored files stay out, links that lead elsewhere are refused, and files a reviewer would obey are left to the diff."""
-    with tarfile.open(fileobj=io.BytesIO(gate.git("archive", "HEAD"))) as tar:
-        tar.extractall(target, [m for m in tar if not re.search(INSTRUCTIONS, m.name, re.I)], filter="data")
+    """The committed files alone, byte for byte: "git archive" would leave out or rewrite what the change's .gitattributes names. The
+    diff can try to talk a reviewer into reading and sending anything it can reach, so ignored files stay out, links and submodules
+    are refused, and files a reviewer would obey are left to the diff."""
+    root = Path(target).resolve()
+    for path, meta in gate.tree("HEAD").items():
+        mode, blob = meta.split(" ")
+        file = root / path
+        if mode in ("120000", "160000") or not file.resolve().is_relative_to(root):  # a submodule's files wouldn't be in the copy
+            raise SystemExit(f"{path} is a link, a submodule or leads out of the copy for the reviewers, so there is no review")
+        if re.search(INSTRUCTIONS, path, re.I):
+            continue
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(gate.git("cat-file", "blob", blob))
 
 
 def ask(model: str, prompt: str, diff: bytes, transcript: Path):
@@ -188,7 +209,7 @@ def review(args):
     gate.git("fetch", "-q", "origin", pr["base"]["ref"])
     base = gate.git("merge-base", head, f"origin/{pr['base']['ref']}").decode().strip()
     omitted = gate.git("diff", "--name-only", base, head, "--", *GENERATED).decode().split()
-    diff = gate.git("diff", base, head, "--", ".", *(f":(exclude){g}" for g in GENERATED))
+    diff = whole_diff(base, head)
     answers = Path(args.answers).read_text() if args.answers else ""
     before, failed = gate.records(gate.pages(f"repos/{REPO}/issues/{args.number}/comments")), []
     if any(m.startswith("agy/") for m in args.model or ()) and not gate.ours(pr):

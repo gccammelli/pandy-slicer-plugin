@@ -60,7 +60,7 @@ never uses paid credits, and doesn't start when the weekly or five-hour quota th
 If any part of this fails, there is no review.
 
 A change can't hide from its reviewers: the diff is made without the change's own `.gitattributes`, and the copy they read holds
-every file exactly as it was committed. A change gets no review if it holds a program in binary form or a zero byte, or if there is a link or a submodule. This needs
+every file exactly as it was committed. A change gets no review if it holds a binary file or a zero byte, or if there is a link or a submodule: the maintainer decides about such a file. This needs
 git 2.41 or newer.
 
 A reviewer that is asked again about the same commit gets its own findings back along with the answers. A pass that didn't judge

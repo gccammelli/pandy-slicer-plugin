@@ -204,18 +204,18 @@ class HiddenTest(unittest.TestCase):
         with mock.patch.object(gate, "tree", return_value={"lib": "160000 " + "a" * 40}), self.assertRaisesRegex(SystemExit, "lib"):
             self.copied()
 
-    def test_a_program_in_binary_form_gets_no_review(self):
-        with self.assertRaisesRegex(SystemExit, "wrapper.jar"):
-            evidence.whole_diff(self.base, self.commit({"wrapper.jar": "\0"}))
+    def test_a_binary_file_gets_no_review_whatever_its_name(self):
+        for name in ("wrapper.jar", "x.png", "x.gz"):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, name):
+                evidence.whole_diff(self.base, self.commit({name: "\0"}))
+            self.base = gate.git("rev-parse", "HEAD").decode().strip()
 
     def test_a_zero_byte_cannot_hide_a_change(self):
-        picture = self.commit({"x.png": "\0"})
-        self.assertIn(b"Binary files", evidence.whole_diff(self.base, picture))
         head = self.commit({"app/a.py": "look = 2\0"})
         with self.assertRaisesRegex(SystemExit, "app/a.py"):
-            evidence.whole_diff(picture, head)
+            evidence.whole_diff(self.base, head)
         late = self.commit({"app/a.py": "x = 1\n" * 3000})
-        with self.assertRaisesRegex(SystemExit, "zero byte"):
+        with self.assertRaisesRegex(SystemExit, "binary|zero byte"):
             evidence.whole_diff(late, self.commit({"app/a.py": "x = 1\n" * 3000 + "look = 3\0\n"}))
 
     def test_a_path_that_leads_out_is_refused(self):

@@ -206,6 +206,9 @@ class HiddenTest(unittest.TestCase):
         head = self.commit({"app/a.py": "look = 2\0"})
         with self.assertRaisesRegex(SystemExit, "app/a.py"):
             evidence.whole_diff(picture, head)
+        late = self.commit({"app/a.py": "x = 1\n" * 3000})
+        with self.assertRaisesRegex(SystemExit, "zero byte"):
+            evidence.whole_diff(late, self.commit({"app/a.py": "x = 1\n" * 3000 + "look = 3\0\n"}))
 
     def test_a_path_that_leads_out_is_refused(self):
         with mock.patch.object(gate, "tree", return_value={"../x": gate.tree("HEAD")["app/a.py"]}), self.assertRaisesRegex(SystemExit, "leads out"):

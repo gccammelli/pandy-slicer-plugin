@@ -154,7 +154,9 @@ def whole_diff(base: str, head: str) -> bytes:
     unseen = [line.split("\t", 2)[2] for line in diff("--numstat", "--no-renames", "-z").decode(errors="replace").split("\0") if line.startswith("-\t-\t")]
     if unseen := [path for path in unseen if not path.lower().endswith(BINARY)]:
         raise SystemExit(f"git takes these files for binary, so a reviewer wouldn't see what changed in them: {', '.join(unseen[:5])}")
-    return diff()
+    if b"\0" in (text := diff()):  # git looks at the start of a file only, and a reviewer's tools may take the whole diff for binary
+        raise SystemExit("There is a zero byte in the change, so a reviewer might not see it")
+    return text
 
 
 def copy_for_review(target: Path):

@@ -193,12 +193,19 @@ class HiddenTest(unittest.TestCase):
         self.assertEqual({"app/a.py": "x = 1\n"}, self.copied())
 
     def test_any_link_is_refused(self):
-        for out in ("a.py", "../..", "/etc"):
-            os.symlink(out, "app/link")
+        for name, out in (("app/link", "a.py"), ("app/link", "../.."), ("app/link", "/etc"), ("app/CLAUDE.md", "a.py")):
+            os.symlink(out, name)
             self.commit({})
-            with self.subTest(out), self.assertRaisesRegex(SystemExit, "app/link"):
+            with self.subTest(name, out=out), self.assertRaisesRegex(SystemExit, name):
                 self.copied()
-            os.remove("app/link")
+            os.remove(name)
+
+    def test_a_zero_byte_cannot_hide_a_change(self):
+        picture = self.commit({"x.png": "\0"})
+        self.assertIn(b"Binary files", evidence.whole_diff(self.base, picture))
+        head = self.commit({"app/a.py": "look = 2\0"})
+        with self.assertRaisesRegex(SystemExit, "app/a.py"):
+            evidence.whole_diff(picture, head)
 
     def test_a_path_that_leads_out_is_refused(self):
         with mock.patch.object(gate, "tree", return_value={"../x": gate.tree("HEAD")["app/a.py"]}), self.assertRaisesRegex(SystemExit, "leads out"):
